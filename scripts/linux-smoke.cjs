@@ -18,6 +18,21 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const compact = (latex) => latex.replace(/\s/g, '');
 const QUADRATIC = 'x=\\frac{-b\\pm\\sqrt{b^{2}-4ac}}{2a}';
 
+// Never let CI wait on a stuck app: give up on the whole run after 20 minutes.
+setTimeout(() => {
+  console.log('::error title=Linux smoke test::The checks did not finish within 20 minutes.');
+  process.exit(1);
+}, 20 * 60_000).unref();
+
+/** Resolve with the promise, or reject once `ms` has passed. */
+function withTimeout(promise, ms, what) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} did not finish within ${ms / 1000} s`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 const results = [];
 async function check(name, action) {
   try {
@@ -63,7 +78,40 @@ async function launch(profile, args = []) {
   const page = await app.firstWindow();
   page.setDefaultTimeout(30_000);
   await page.waitForFunction(() => Boolean(window.api));
+  // Record (without answering) every message box, so a failure can say what was on screen.
+  await app.evaluate(({ dialog }) => {
+    globalThis.smokeDialogs = [];
+    const original = dialog.showMessageBox.bind(dialog);
+    dialog.showMessageBox = (...args) => {
+      const options = args.find((arg) => arg && typeof arg === 'object' && 'message' in arg);
+      globalThis.smokeDialogs.push({ message: options?.message, detail: options?.detail });
+      return original(...args);
+    };
+  });
   return { app, page };
+}
+
+/** What the app shows, for failure messages; never waits on an unresponsive app for long. */
+async function appState(app) {
+  const state = app.evaluate(({ BrowserWindow }) => ({
+    dialogs: globalThis.smokeDialogs ?? [],
+    windows: BrowserWindow.getAllWindows().map((window) => ({
+      page: window.webContents.getURL().split('/').pop(),
+      visible: window.isVisible(),
+    })),
+  }));
+  return withTimeout(state, 5000, 'Reading the app state').catch((error) => error.message);
+}
+
+/** Close the app; if it does not exit in time, kill it so the run can continue. */
+async function closeApp(app) {
+  if (!app) return;
+  const child = app.process();
+  const closed = await withTimeout(app.close(), 15_000, 'Closing the app').then(
+    () => true,
+    () => false,
+  );
+  if (!closed && child.exitCode === null) child.kill('SIGKILL');
 }
 
 /** A second start, as a system keyboard shortcut runs it; it hands its arguments to the first. */
@@ -73,7 +121,10 @@ function secondStart(profile, args) {
       env: profile.env,
       stdio: 'ignore',
     });
-    const timer = setTimeout(() => reject(new Error(`${args.join(' ')} did not exit`)), 30_000);
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`${args.join(' ')} did not exit`));
+    }, 30_000);
     child.on('error', reject);
     child.on('exit', (code) => {
       clearTimeout(timer);
@@ -96,9 +147,17 @@ async function screenshot(page, name) {
 }
 
 async function exit(app) {
-  const closed = app.waitForEvent('close');
+  const closed = app.waitForEvent('close', { timeout: 30_000 });
   await clickMenu(app, 'exit');
-  await closed;
+  try {
+    await closed;
+  } catch (error) {
+    // Say why the app is still running (a message box, a window), then stop it so the next
+    // checks can start their own copy instead of meeting the single-instance lock.
+    const state = await appState(app);
+    await closeApp(app);
+    throw new Error(`${error.message}; the app showed ${JSON.stringify(state)}`);
+  }
 }
 
 const latexSource = (page) =>
@@ -194,7 +253,11 @@ async function main() {
     });
 
     await check('MFR-1.5 downloads, verifies and loads with the Linux ONNX Runtime', async () => {
-      await page.evaluate(() => window.api.downloadMfrModel());
+      await withTimeout(
+        page.evaluate(() => window.api.downloadMfrModel()),
+        600_000,
+        'Downloading MFR-1.5',
+      );
       await waitForApp(
         page,
         async () => (await window.api.getEngineStatuses()).mfr.state === 'ready',
@@ -327,7 +390,7 @@ async function main() {
       },
     );
   } finally {
-    if (app) await app.close().catch(() => undefined);
+    await closeApp(app);
   }
 
   // ---------------------------------------------------------------- Chinese desktop
@@ -351,7 +414,7 @@ async function main() {
       app = undefined;
     });
   } finally {
-    if (app) await app.close().catch(() => undefined);
+    await closeApp(app);
   }
 
   const failed = results.filter((result) => !result.ok);
