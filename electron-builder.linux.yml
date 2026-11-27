@@ -1,0 +1,51 @@
+# Linux packages (AppImage, .deb and .tar.gz for x86-64). Build on Linux:
+#   npx electron-vite build
+#   npx electron-builder --config electron-builder.linux.yml --linux --publish never
+# Everything shared (files, resources, native-module pruning) comes from electron-builder.yml,
+# which this file extends without changing: the Windows configuration stays exactly as it is.
+extends: ./electron-builder.yml
+
+directories:
+  output: dist/linux
+
+# Only the Linux app gets these package.json fields. Electron uses desktopName as the window's
+# WM_CLASS / Wayland app_id, so docks match running windows to the installed launcher. The
+# description is the launcher's tooltip and the package summary.
+extraMetadata:
+  desktopName: openmathpix.desktop
+  description: Snip any formula on screen and get LaTeX, with AI models running on your own computer.
+
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+    - target: tar.gz
+      arch: [x64]
+  executableName: openmathpix
+  syncDesktopName: true
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
+  icon: build/icon.png
+  category: Office;Education;Science
+  synopsis: Snip any formula on screen and get LaTeX
+  desktop:
+    entry:
+      GenericName: Formula Recognition
+      Keywords: LaTeX;formula;equation;math;OCR;snip;screenshot;
+
+appImage:
+  artifactName: ${productName}-${version}-x86_64.${ext}
+
+deb:
+  artifactName: openmathpix_${version}_amd64.${ext}
+  # Replaces linux.desktop for the .deb: adds "New Snip" to the launcher's right-click menu.
+  desktop:
+    entry:
+      GenericName: Formula Recognition
+      Keywords: LaTeX;formula;equation;math;OCR;snip;screenshot;
+      Actions: snip;
+    desktopActions:
+      snip:
+        Name: New Snip
+        Exec: /opt/OpenMathpix/openmathpix --snip

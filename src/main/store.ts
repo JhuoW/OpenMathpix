@@ -4,6 +4,7 @@ import type { AppSettings } from '../shared/types';
 import { validateSettingsUpdates } from '../shared/settings';
 import { cloudConfigurationFingerprint, type CloudEngine } from './engine-configuration';
 import { installerLanguageUpdate, type InstallerLanguage } from './installer-language';
+import { languageForLocales } from './linux-desktop';
 
 const defaults = {
   ocrEngine: 'mfr' as const,
@@ -38,6 +39,8 @@ type StoredSettings = Omit<AppSettings, 'accessToken'> & {
   installerLanguageApplied?: string;
   /** When an automatic update check last reached GitHub (ms since the epoch). */
   lastUpdateCheck?: number;
+  /** Linux: the first start has taken the desktop's language. */
+  systemLanguageApplied?: boolean;
 };
 const store = new Store<StoredSettings>({ defaults });
 
@@ -51,6 +54,19 @@ export function recordUpdateCheck(time: number): void {
     store.set('lastUpdateCheck', time);
   } catch {
     // A read-only profile only means the next start checks again.
+  }
+}
+
+/**
+ * Linux packages have no installer page to choose a language on: the first start follows the
+ * desktop's preferred languages, once. A language picked later in the app is kept.
+ */
+export function applySystemLanguageOnce(locales: readonly string[]): void {
+  if (store.get('systemLanguageApplied') === true) return;
+  try {
+    store.set({ language: languageForLocales(locales), systemLanguageApplied: true });
+  } catch {
+    // A read-only profile keeps its current language rather than failing to start.
   }
 }
 

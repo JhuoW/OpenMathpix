@@ -1,0 +1,84 @@
+name: Linux release
+
+# Builds the Linux packages (AppImage, .deb, .tar.gz), tests the packaged app on a virtual
+# display, and attaches the packages to the draft release that the Windows workflow
+# (release.yml, unchanged by this file) creates for the same tag. Run it by hand from the
+# Actions tab to build and test Linux packages without a release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      # Empty for a manual run, so the tag check in `npm run check` is skipped.
+      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Types, lint, unit tests and the production build (the Linux variant, on Linux).
+      - run: npm run check
+      - run: npm run format:check
+      - name: Build the Linux packages
+        run: npx electron-builder --config electron-builder.linux.yml --linux --publish never
+      - name: Test the packaged app on a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          npm install --no-save --no-audit --no-fund playwright-core@1.65.1
+          SMOKE_ARTIFACTS=smoke-artifacts xvfb-run -a --server-args="-screen 0 1600x1000x24" \
+            node scripts/linux-smoke.cjs "$PWD/node_modules/playwright-core" dist/linux/linux-unpacked
+      - name: Show the .deb package metadata and launcher
+        run: |
+          deb=$(ls dist/linux/*.deb)
+          dpkg-deb --info "$deb"
+          dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/applications/openmathpix.desktop
+          dpkg-deb --contents "$deb" | grep -E 'apparmor|usr/share/applications|bin/openmathpix' || true
+      - name: Checksums
+        run: |
+          cd dist/linux
+          for file in *.AppImage *.deb *.tar.gz; do sha256sum "$file" > "$file.sha256"; done
+          cat *.sha256
+      - name: Save the packages for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenMathpix-Linux-packages
+          path: |
+            dist/linux/*.AppImage
+            dist/linux/*.deb
+            dist/linux/*.tar.gz
+            dist/linux/*.sha256
+          if-no-files-found: error
+      - name: Save the test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Linux-smoke-test-screenshots
+          path: smoke-artifacts
+          if-no-files-found: ignore
+      - name: Attach the packages to the draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The Windows workflow creates the draft release; wait for it (up to 45 minutes).
+          for attempt in $(seq 1 90); do
+            gh release view "$RELEASE_TAG" > /dev/null 2>&1 && break
+            sleep 30
+          done
+          gh release view "$RELEASE_TAG" > /dev/null
+          gh release upload "$RELEASE_TAG" --clobber \
+            dist/linux/*.AppImage dist/linux/*.AppImage.sha256 \
+            dist/linux/*.deb dist/linux/*.deb.sha256 \
+            dist/linux/*.tar.gz dist/linux/*.tar.gz.sha256

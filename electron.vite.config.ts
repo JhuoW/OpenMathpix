@@ -32,9 +32,15 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
+// Linux support is compiled into Linux builds only (see src/main/linux-desktop.ts). Builds made
+// on Windows replace the flag with false, which removes all of it: the Windows app is unchanged.
+// OPENMATHPIX_TARGET_PLATFORM=linux builds the Linux variant elsewhere (packaging checks).
+const LINUX_BUILD = (process.env.OPENMATHPIX_TARGET_PLATFORM ?? process.platform) === 'linux';
+
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
+    define: { 'globalThis.__OPENMATHPIX_LINUX__': JSON.stringify(LINUX_BUILD) },
     build: {
       rollupOptions: {
         input: {
