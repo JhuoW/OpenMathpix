@@ -45,8 +45,8 @@
 
 - **`openmathpix_<版本号>_amd64.deb`**：适用于 Ubuntu、Debian 及其衍生发行版，
   安装命令：`sudo apt install ./openmathpix_<版本号>_amd64.deb`
-- **`OpenMathpix-<版本号>-x86_64.AppImage`**：适用于其他发行版，用 `chmod +x` 加上可执行权限后直接运行。
-- **`OpenMathpix-<版本号>-linux-x64.tar.gz`**：解压到任意位置，运行其中的 `openmathpix`。
+- **`openmathpix_<版本号>_x86_64.AppImage`**：适用于其他发行版，用 `chmod +x` 加上可执行权限后直接运行。
+- **`openmathpix_<版本号>_linux_x64.tar.gz`**：解压到任意位置，运行其中的 `openmathpix`。
 
 在 X11 会话中，截图快捷键和屏幕截图的用法与 Windows 相同。在 Wayland 会话中（较新的 Ubuntu 和
 Fedora 默认使用 Wayland），应用无法自行注册全局快捷键或截取屏幕：

@@ -48,9 +48,9 @@ Download one of these x86-64 packages from the
 
 - **`openmathpix_<version>_amd64.deb`** for Ubuntu, Debian and their derivatives:
   `sudo apt install ./openmathpix_<version>_amd64.deb`
-- **`OpenMathpix-<version>-x86_64.AppImage`** for other distributions: make it executable with
+- **`openmathpix_<version>_x86_64.AppImage`** for other distributions: make it executable with
   `chmod +x`, then run it.
-- **`OpenMathpix-<version>-linux-x64.tar.gz`** to unpack anywhere and run `openmathpix`.
+- **`openmathpix_<version>_linux_x64.tar.gz`** to unpack anywhere and run `openmathpix`.
 
 On an X11 session, the snip shortcut and screen capture work as on Windows. On Wayland (the
 default on recent Ubuntu and Fedora), apps cannot grab keys or capture the screen by themselves:

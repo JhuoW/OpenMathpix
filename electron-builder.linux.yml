@@ -25,7 +25,9 @@ linux:
       arch: [x64]
   executableName: openmathpix
   syncDesktopName: true
-  artifactName: ${productName}-${version}-linux-${arch}.${ext}
+  # Release pages list files by name. Lowercase "openmathpix_" names sort after the Windows
+  # installer (OpenMathpix-Setup-...), which therefore stays at the top of the list.
+  artifactName: openmathpix_${version}_linux_${arch}.${ext}
   icon: build/icon.png
   category: Office;Education;Science
   synopsis: Snip any formula on screen and get LaTeX
@@ -35,7 +37,7 @@ linux:
       Keywords: LaTeX;formula;equation;math;OCR;snip;screenshot;
 
 appImage:
-  artifactName: ${productName}-${version}-x86_64.${ext}
+  artifactName: openmathpix_${version}_x86_64.${ext}
 
 deb:
   artifactName: openmathpix_${version}_amd64.${ext}

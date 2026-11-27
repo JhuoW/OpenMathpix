@@ -99,3 +99,14 @@ jobs:
             dist/linux/*.AppImage dist/linux/*.AppImage.sha256 \
             dist/linux/*.deb dist/linux/*.deb.sha256 \
             dist/linux/*.tar.gz dist/linux/*.tar.gz.sha256
+          # Earlier runs named the AppImage and .tar.gz OpenMathpix-<version>-..., which sorted
+          # above the Windows installer. Remove exactly those old files, if this release has them.
+          version="$(node -p "require('./package.json').version")"
+          for old in "OpenMathpix-$version-linux-x64.tar.gz" "OpenMathpix-$version-x86_64.AppImage"; do
+            for name in "$old" "$old.sha256"; do
+              if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -qxF "$name"; then
+                gh release delete-asset "$RELEASE_TAG" "$name" --yes
+                echo "Removed the old file $name"
+              fi
+            done
+          done
