@@ -38,6 +38,36 @@
 3. Local models need the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe),
    which most PCs already have. If a model fails to load, install it and try again.
 
+<details>
+<summary><b>Linux (preview)</b></summary>
+
+<br />
+
+Download one of these x86-64 packages from the
+[latest release](https://github.com/JhuoW/OpenMathpix/releases/latest):
+
+- **`openmathpix_<version>_amd64.deb`** for Ubuntu, Debian and their derivatives:
+  `sudo apt install ./openmathpix_<version>_amd64.deb`
+- **`OpenMathpix-<version>-x86_64.AppImage`** for other distributions: make it executable with
+  `chmod +x`, then run it.
+- **`OpenMathpix-<version>-linux-x64.tar.gz`** to unpack anywhere and run `openmathpix`.
+
+On an X11 session, the snip shortcut and screen capture work as on Windows. On Wayland (the
+default on recent Ubuntu and Fedora), apps cannot grab keys or capture the screen by themselves:
+
+- Add a keyboard shortcut in your desktop settings that runs `openmathpix --snip` (for the
+  AppImage, the path of the `.AppImage` file followed by `--snip`).
+- Your desktop may ask which screen to share when you snip.
+- Or take an area screenshot to the clipboard with your desktop's own tool, then run
+  `openmathpix --recognize-clipboard` (or press `Ctrl+Shift+V` in OpenMathpix).
+
+The tray icon needs a desktop with a system tray; on GNOME, that is the AppIndicator extension,
+which Ubuntu includes. Settings, history and models are stored in `~/.config/openmathpix`.
+Uninstalling keeps them: to remove everything, also delete that folder and
+`~/.config/autostart/openmathpix.desktop`.
+
+</details>
+
 ## Getting started
 
 1. **Pick a model.** On first launch, a short guide helps you choose and download a model
@@ -169,6 +199,8 @@ npm install
 npm run dev        # run the app in development mode
 npm run check      # type check, lint, tests and production build
 npm run package    # build the Windows installer into dist/
+# On Linux: build the AppImage, .deb and .tar.gz into dist/linux/
+npx electron-builder --config electron-builder.linux.yml --linux --publish never
 ```
 
 </details>
@@ -186,6 +218,17 @@ Bug reports, recognition improvements, UI refinements, translations, documentati
 **Help bring OpenMathpix to macOS.** (*I'm still saving up for a Mac* 😄) We especially welcome contributors who can help develop and test a Mac version, including screen capture permissions, native window and menu behavior, and packaging for Apple Silicon and Intel Macs.
 
 Have an idea or want to help? [Open an issue](https://github.com/JhuoW/OpenMathpix/issues) to discuss it, or [submit a pull request](https://github.com/JhuoW/OpenMathpix/pulls).
+
+## Download Statistics
+
+<p align="center">
+  <img src="https://img.shields.io/badge/downloads-611-2563eb?logo=windows" alt="611 downloads" height="28" />
+</p>
+
+<p align="center">
+  OpenMathpix has been downloaded <b>611</b> times, counting across all
+  <a href="https://github.com/JhuoW/OpenMathpix/releases">GitHub releases</a> until 29 Nov 2027.
+</p>
 
 ## License
 

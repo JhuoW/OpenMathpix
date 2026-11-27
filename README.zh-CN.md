@@ -36,6 +36,33 @@
 3. 本地模型依赖 [Microsoft Visual C++ x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)，大多数电脑已经安装。
    如果模型加载失败，请安装后重试。
 
+<details>
+<summary><b>Linux（预览版）</b></summary>
+
+<br />
+
+在[最新发布页面](https://github.com/JhuoW/OpenMathpix/releases/latest)下载以下任一 x86-64 安装包：
+
+- **`openmathpix_<版本号>_amd64.deb`**：适用于 Ubuntu、Debian 及其衍生发行版，
+  安装命令：`sudo apt install ./openmathpix_<版本号>_amd64.deb`
+- **`OpenMathpix-<版本号>-x86_64.AppImage`**：适用于其他发行版，用 `chmod +x` 加上可执行权限后直接运行。
+- **`OpenMathpix-<版本号>-linux-x64.tar.gz`**：解压到任意位置，运行其中的 `openmathpix`。
+
+在 X11 会话中，截图快捷键和屏幕截图的用法与 Windows 相同。在 Wayland 会话中（较新的 Ubuntu 和
+Fedora 默认使用 Wayland），应用无法自行注册全局快捷键或截取屏幕：
+
+- 在桌面系统的设置中添加一个键盘快捷键，命令为 `openmathpix --snip`
+  （AppImage 版请写 `.AppImage` 文件的完整路径，再加上 `--snip`）。
+- 截图时，桌面系统可能会询问要共享哪个屏幕。
+- 也可以先用桌面系统自带的截图工具把选区截到剪贴板，再运行 `openmathpix --recognize-clipboard`
+  （或在 OpenMathpix 中按 `Ctrl+Shift+V`）。
+
+托盘图标需要桌面系统支持系统托盘；GNOME 需要 AppIndicator 扩展，Ubuntu 已自带。设置、历史记录和模型
+保存在 `~/.config/openmathpix`。卸载时会保留这些数据；如需彻底删除，请同时删除该文件夹和
+`~/.config/autostart/openmathpix.desktop`。
+
+</details>
+
 ## 快速上手
 
 1. **选择模型。** 首次启动时，引导页会帮你选择并下载模型（约 120 MB），然后用示例公式测试。
@@ -158,6 +185,8 @@ npm install
 npm run dev        # 以开发模式运行
 npm run check      # 类型检查、代码检查、测试和生产构建
 npm run package    # 在 dist/ 中生成 Windows 安装包
+# 在 Linux 上：在 dist/linux/ 中生成 AppImage、.deb 和 .tar.gz
+npx electron-builder --config electron-builder.linux.yml --linux --publish never
 ```
 
 </details>
@@ -172,6 +201,16 @@ npm run package    # 在 dist/ 中生成 Windows 安装包
 欢迎有兴趣的开发者协助开发和测试 Mac 版本（*我还在攒钱买 Mac 😄*），包括屏幕录制权限适配、原生窗口与菜单交互，以及 Apple Silicon 和 Intel Mac 的应用打包。
 
 欢迎[提交 Issue](https://github.com/JhuoW/OpenMathpix/issues) 交流，或[提交 Pull Request](https://github.com/JhuoW/OpenMathpix/pulls)。
+
+## 下载统计
+
+<p align="center">
+  <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E9%87%8F-611-2563eb?logo=windows" alt="下载量 611" height="28" />
+</p>
+
+<p align="center">
+  截至 2027 年 11 月 29 日，所有 <a href="https://github.com/JhuoW/OpenMathpix/releases">GitHub 发布版本</a>中的安装包和便携版（<code>.exe</code> 和 <code>.zip</code>）累计下载 <b>611</b> 次。
+</p>
 
 ## 许可证
 
