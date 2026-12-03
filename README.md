@@ -222,12 +222,11 @@ Have an idea or want to help? [Open an issue](https://github.com/JhuoW/OpenMathp
 ## Download Statistics
 
 <p align="center">
-  <img src="https://img.shields.io/badge/downloads-611-2563eb?logo=windows" alt="611 downloads" height="28" />
+  <img src="https://img.shields.io/badge/downloads-738-2563eb?logo=github" alt="738 downloads" height="28" />
 </p>
 
 <p align="center">
-  OpenMathpix has been downloaded <b>611</b> times, counting across all
-  <a href="https://github.com/JhuoW/OpenMathpix/releases">GitHub releases</a> until 29 Nov 2027.
+  As of 3 Dec 2026, OpenMathpix has been downloaded <b>738</b> times.
 </p>
 
 ## License

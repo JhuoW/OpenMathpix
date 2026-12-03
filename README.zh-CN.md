@@ -205,11 +205,11 @@ npx electron-builder --config electron-builder.linux.yml --linux --publish never
 ## 下载统计
 
 <p align="center">
-  <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E9%87%8F-611-2563eb?logo=windows" alt="下载量 611" height="28" />
+  <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E9%87%8F-738-2563eb?logo=github" alt="下载量 738" height="28" />
 </p>
 
 <p align="center">
-  截至 2027 年 11 月 29 日，所有 <a href="https://github.com/JhuoW/OpenMathpix/releases">GitHub 发布版本</a>中的安装包和便携版（<code>.exe</code> 和 <code>.zip</code>）累计下载 <b>611</b> 次。
+  截至 2026 年 12 月 3 日，OpenMathpix 累计被下载 <b>738</b> 次。
 </p>
 
 ## 许可证
