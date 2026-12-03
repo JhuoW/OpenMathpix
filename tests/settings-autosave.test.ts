@@ -21,6 +21,7 @@ const initial: AppSettings = {
   theme: 'system',
   language: 'en',
   afterSnip: 'window',
+  transparentSnip: false,
   latexCopyStyle: 'plain',
   cleanLatex: true,
   launchAtLogin: true,

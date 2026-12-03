@@ -82,6 +82,12 @@ export function validateSettingsUpdates(input: unknown): Partial<AppSettings> {
         if (value !== 'window' && value !== 'notify') throw new Error('Unsupported snip action.');
         updates.afterSnip = value;
         break;
+      case 'transparentSnip':
+        if (typeof value !== 'boolean') {
+          throw new Error('Snipping without dimming must be on or off.');
+        }
+        updates.transparentSnip = value;
+        break;
       case 'latexCopyStyle':
         if (!(LATEX_COPY_STYLES as readonly unknown[]).includes(value)) {
           throw new Error('Unsupported LaTeX copy style.');

@@ -155,6 +155,19 @@ test('snip, copy and download preferences accept only supported values', () => {
   }
 });
 
+test('snipping without dimming can be switched on and off, nothing else', () => {
+  assert.deepEqual(validateSettingsUpdates({ transparentSnip: true }), { transparentSnip: true });
+  assert.deepEqual(validateSettingsUpdates({ transparentSnip: false }), {
+    transparentSnip: false,
+  });
+  for (const value of ['true', 1, null, undefined]) {
+    assert.throws(
+      () => validateSettingsUpdates({ transparentSnip: value } as never),
+      /Snipping without dimming must be on or off/,
+    );
+  }
+});
+
 test('automatic update checks can be switched on and off, nothing else', () => {
   assert.deepEqual(validateSettingsUpdates({ autoCheckUpdates: false }), {
     autoCheckUpdates: false,

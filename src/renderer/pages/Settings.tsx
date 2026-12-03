@@ -173,7 +173,8 @@ export default function Settings() {
   // A dot on a tab points to a problem that is not on screen.
   const tabAlert: Record<SettingsTab, boolean> = {
     recognition: !!errors.recognition || !!errors.modelSource,
-    snipping: !!errors.snipHotkey || !!errors.afterSnip || hotkeyBlocked,
+    snipping:
+      !!errors.snipHotkey || !!errors.afterSnip || !!errors.transparentSnip || hotkeyBlocked,
     output: !!errors.defaultOutputFormat || !!errors.latexCopyStyle || !!errors.cleanLatex,
     general:
       !!errors.theme ||
@@ -470,6 +471,27 @@ export default function Settings() {
               </div>
               <FieldError message={errors.afterSnip} />
             </fieldset>
+            <label className="mt-4 flex items-start gap-3">
+              <input
+                type="checkbox"
+                checked={local.transparentSnip}
+                onChange={(event) =>
+                  settingsSession.edit('transparentSnip', event.target.checked, true)
+                }
+                className="mt-1"
+              />
+              <span>
+                <span className="block text-sm font-medium">
+                  {t("Don't dim the screen while snipping")}
+                </span>
+                <span className="block text-xs text-gray-500">
+                  {t(
+                    'The screen keeps its normal brightness while you select a region; only a blue outline marks the selection. Helpful if sudden changes in brightness are hard on your eyes.',
+                  )}
+                </span>
+              </span>
+            </label>
+            <FieldError message={errors.transparentSnip} />
           </section>
         )}
 

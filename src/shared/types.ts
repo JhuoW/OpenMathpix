@@ -158,6 +158,12 @@ export interface AppSettings {
   theme: Theme;
   language: Language;
   afterSnip: AfterSnipAction;
+  /**
+   * Off (the default): the screen dims while a region is selected. On: the screen keeps its
+   * brightness and only the selection outline is drawn, for people who find the sudden change
+   * hard on their eyes.
+   */
+  transparentSnip: boolean;
   latexCopyStyle: LatexCopyStyle;
   /** Tidy tokenized MFR output (spacing, redundant braces) without changing the formula. */
   cleanLatex: boolean;

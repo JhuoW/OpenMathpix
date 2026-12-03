@@ -300,7 +300,10 @@ function snip(): Promise<void> {
   if (!mainWindow || quitPending || isQuitting) return Promise.resolve();
   // Load the model while the user selects a region; the first recognition is then faster.
   void warmMfr().catch(() => undefined);
-  return startSnip(mainWindow, { afterSnip: () => getSettings().afterSnip });
+  return startSnip(mainWindow, {
+    afterSnip: () => getSettings().afterSnip,
+    transparent: getSettings().transparentSnip,
+  });
 }
 
 function triggerSnip(): void {

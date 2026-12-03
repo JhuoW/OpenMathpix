@@ -1,4 +1,4 @@
-import type { Language, ScreenCapture, SnipSelection } from '../shared/types';
+import type { AppSettings, Language, ScreenCapture, SnipSelection } from '../shared/types';
 import { translate, type TranslationKey } from '../shared/i18n';
 
 const canvas = document.getElementById('canvas') as HTMLCanvasElement;
@@ -6,24 +6,30 @@ const ctx = canvas.getContext('2d')!;
 const dimLabel = document.getElementById('dimensions')!;
 const instruction = document.getElementById('instruction')!;
 let language: Language = 'en';
+/** Off when Settings → Snipping → "Don't dim the screen while snipping" is on. */
+let dimScreen = true;
 let instructionKey: TranslationKey = 'Drag to select a region. Press Esc or right-click to cancel.';
 function applyLanguage(next: Language): void {
   language = next;
   document.documentElement.lang = language;
   instruction.textContent = translate(language, instructionKey);
 }
-let receivedLanguageUpdate = false;
-const unsubscribeLanguage = window.api.onSettingsChanged((settings) => {
-  receivedLanguageUpdate = true;
+function applySettings(settings: AppSettings): void {
+  dimScreen = settings.transparentSnip !== true;
   applyLanguage(settings.language);
+}
+let receivedSettingsUpdate = false;
+const unsubscribeSettings = window.api.onSettingsChanged((settings) => {
+  receivedSettingsUpdate = true;
+  applySettings(settings);
 });
-const languageReady = window.api
+const settingsReady = window.api
   .getSettings()
   .then((settings) => {
-    if (!receivedLanguageUpdate) applyLanguage(settings.language);
+    if (!receivedSettingsUpdate) applySettings(settings);
   })
   .catch(() => applyLanguage(language));
-window.addEventListener('unload', unsubscribeLanguage, { once: true });
+window.addEventListener('unload', unsubscribeSettings, { once: true });
 
 let screenImg: HTMLImageElement | null = null;
 let isDrawing = false;
@@ -45,7 +51,7 @@ window.api.onOverlayScreenData(async (screenData: ScreenCapture[]) => {
       image.onerror = () => reject(new Error('Unable to load the captured display.'));
       image.src = capture.dataUrl;
     });
-    await languageReady;
+    await settingsReady;
     resizeCanvas();
     window.api.sendOverlayReady();
   } catch (error) {
@@ -78,8 +84,10 @@ function draw(): void {
   const h = viewportHeight;
   ctx.clearRect(0, 0, w, h);
   if (screenImg) ctx.drawImage(screenImg, 0, 0, w, h);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
-  ctx.fillRect(0, 0, w, h);
+  if (dimScreen) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+    ctx.fillRect(0, 0, w, h);
+  }
 
   if (isDrawing) {
     const x = Math.min(startX, currentX);
@@ -87,12 +95,15 @@ function draw(): void {
     const width = Math.abs(currentX - startX);
     const height = Math.abs(currentY - startY);
     if (width > 0 && height > 0) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x, y, width, height);
-      ctx.clip();
-      if (screenImg) ctx.drawImage(screenImg, 0, 0, w, h);
-      ctx.restore();
+      // Undimmed, the selection already shows the screen as it is: only the outline is drawn.
+      if (dimScreen) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, width, height);
+        ctx.clip();
+        if (screenImg) ctx.drawImage(screenImg, 0, 0, w, h);
+        ctx.restore();
+      }
       ctx.strokeStyle = '#3b82f6';
       ctx.lineWidth = 2;
       ctx.strokeRect(x, y, width, height);

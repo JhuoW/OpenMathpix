@@ -29,6 +29,31 @@ interface Overlay {
 export interface SnipOptions {
   /** Read when the snip finishes, so a settings change during selection applies. */
   afterSnip: () => AfterSnipAction;
+  /** Settings → Snipping → "Don't dim the screen while snipping". */
+  transparent?: boolean;
+}
+
+/**
+ * A newly shown window is black for its first few frames (about 0.1 s), until its content is on
+ * screen. A dimmed overlay hides that well, but an undimmed one looks just like the screen, so
+ * the black frames would be the only visible change. Such an overlay is shown fully transparent
+ * and made opaque once it has painted. (setOpacity is a no-op on Linux.)
+ */
+const REVEAL_AFTER_FRAMES = 4;
+const REVEAL_TIMEOUT_MS = 500;
+
+async function revealWhenPainted(window: BrowserWindow): Promise<void> {
+  const painted = window.webContents
+    .executeJavaScript(
+      `new Promise((done) => {
+        let frames = 0;
+        const next = () => (++frames >= ${REVEAL_AFTER_FRAMES} ? done(true) : requestAnimationFrame(next));
+        requestAnimationFrame(next);
+      })`,
+    )
+    .catch(() => undefined);
+  await Promise.race([painted, new Promise((resolve) => setTimeout(resolve, REVEAL_TIMEOUT_MS))]);
+  if (!window.isDestroyed()) window.setOpacity(1);
 }
 
 let snipInProgress = false;
@@ -51,6 +76,7 @@ export async function startSnip(
 
   // Each display has its own overlay and normalized coordinate space.
   const overlays = new Map<number, Overlay>();
+  const revealWhenReady = options.transparent === true && process.platform === 'win32';
   let finished = false;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -109,7 +135,9 @@ export async function startSnip(
     const activeDisplay = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     let focusedWindow: BrowserWindow | undefined;
     for (const entry of overlays.values()) {
+      if (revealWhenReady) entry.window.setOpacity(0);
       entry.window.showInactive();
+      if (revealWhenReady) void revealWhenPainted(entry.window);
       if (entry.capture.displayId === String(activeDisplay.id)) focusedWindow = entry.window;
     }
     (focusedWindow ?? overlay.window).focus();

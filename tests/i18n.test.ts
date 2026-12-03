@@ -93,3 +93,18 @@ test('legacy model errors are English in English mode and remain Chinese in Chin
     /exceeded 256 tokens/,
   );
 });
+
+test('the option to snip without dimming has English and Chinese copy', () => {
+  assert.equal(
+    translate('en', "Don't dim the screen while snipping"),
+    "Don't dim the screen while snipping",
+  );
+  assert.equal(translate('zh-CN', "Don't dim the screen while snipping"), '截图时不调暗屏幕');
+  assert.equal(
+    localizeError(
+      'zh-CN',
+      "Error invoking remote method 'settings:set': Error: Snipping without dimming must be on or off.",
+    ),
+    '截图时不调暗屏幕必须为开启或关闭。',
+  );
+});

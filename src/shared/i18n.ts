@@ -494,6 +494,10 @@ const chinese = {
   'Copy in the background': '后台复制',
   'Stay in your current app. The result is copied and a notification appears.':
     '留在当前应用中，识别结果会自动复制，并弹出提示。',
+  "Don't dim the screen while snipping": '截图时不调暗屏幕',
+  'The screen keeps its normal brightness while you select a region; only a blue outline marks the selection. Helpful if sudden changes in brightness are hard on your eyes.':
+    '选择区域时屏幕保持原有亮度，仅用蓝色边框标出所选区域。适合对亮度突变敏感的用户。',
+  'Snipping without dimming must be on or off.': '截图时不调暗屏幕必须为开启或关闭。',
   'Press the new shortcut. Esc cancels.': '请按下新的快捷键，按 Esc 取消。',
   'Click to change': '点击修改',
   Output: '输出',
