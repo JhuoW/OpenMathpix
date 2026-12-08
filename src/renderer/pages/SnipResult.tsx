@@ -30,7 +30,14 @@ export default function SnipResult() {
     setSettingsTab,
   } = useAppStore();
   const engine = settings?.ocrEngine;
-  const localName = engine === 'mfr' ? 'MFR-1.5' : engine === 'texteller' ? 'TexTeller' : null;
+  const localName =
+    engine === 'mfr'
+      ? 'MFR-1.5'
+      : engine === 'texteller'
+        ? 'TexTeller'
+        : engine === 'screen2tex'
+          ? 'screen2tex'
+          : null;
   const copyStyle = settings?.latexCopyStyle ?? 'plain';
 
   const retry = () => {

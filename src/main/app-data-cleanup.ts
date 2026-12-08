@@ -12,6 +12,8 @@ type StoredModelPaths = {
   mfrModelPath?: string;
   textellerDownloadDirectory?: string;
   textellerModelPath?: string;
+  screen2texDownloadDirectory?: string;
+  screen2texModelPath?: string;
 };
 
 async function readModelPaths(profile: string): Promise<StoredModelPaths> {
@@ -42,6 +44,9 @@ export async function assertModelsOutsideInstallDirectory(
     settings.mfrDownloadDirectory && join(settings.mfrDownloadDirectory, 'models', 'mfr-1.5'),
     settings.textellerDownloadDirectory &&
       join(settings.textellerDownloadDirectory, 'models', 'texteller'),
+    settings.screen2texModelPath,
+    settings.screen2texDownloadDirectory &&
+      join(settings.screen2texDownloadDirectory, 'models', 'screen2tex'),
     ...(await managedDownloadDirectories(profile)),
   ].filter((entry): entry is string => typeof entry === 'string' && !!entry);
   const installs = [resolve(installDir).toLowerCase(), (await realpath(installDir)).toLowerCase()];

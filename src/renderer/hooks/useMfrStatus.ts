@@ -2,10 +2,11 @@ import { useEffect } from 'react';
 import { useAppStore } from '../store';
 import type { MfrStatus } from '../../shared/types';
 
-/** Subscribe once for both independent local models, including background downloads. */
+/** Subscribe once for every independent local model, including background downloads. */
 export function useMfrStatus() {
   const setMfrStatus = useAppStore((state) => state.setMfrStatus);
   const setTextellerStatus = useAppStore((state) => state.setTextellerStatus);
+  const setScreen2texStatus = useAppStore((state) => state.setScreen2texStatus);
   useEffect(() => {
     const subscribe = (
       listen: (cb: (status: MfrStatus) => void) => () => void,
@@ -44,9 +45,15 @@ export function useMfrStatus() {
       window.api.getTextellerStatus,
       setTextellerStatus,
     );
+    const stopScreen2tex = subscribe(
+      window.api.onScreen2texStatus,
+      window.api.getScreen2texStatus,
+      setScreen2texStatus,
+    );
     return () => {
       stopMfr();
       stopTexteller();
+      stopScreen2tex();
     };
-  }, [setMfrStatus, setTextellerStatus]);
+  }, [setMfrStatus, setTextellerStatus, setScreen2texStatus]);
 }

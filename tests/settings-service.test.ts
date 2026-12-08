@@ -14,6 +14,9 @@ const defaults: AppSettings = {
   textellerModelPath: '',
   textellerDownloadDirectory: '',
   textellerModelEnabled: true,
+  screen2texModelPath: '',
+  screen2texDownloadDirectory: '',
+  screen2texModelEnabled: true,
   pipeline: 'PP-StructureV3',
   snipHotkey: 'Control+Shift+S',
   defaultOutputFormat: 'latex',
@@ -77,6 +80,13 @@ function setup(overrides: Partial<Parameters<typeof createSettingsService>[0]> =
         dispose: () => events.push('dispose-texteller'),
       };
     },
+    prepareScreen2texModel: async () => {
+      events.push('prepare-screen2tex');
+      return {
+        commit: () => events.push('commit-screen2tex'),
+        dispose: () => events.push('dispose-screen2tex'),
+      };
+    },
     changed: () => events.push('changed'),
     ...overrides,
   };
@@ -117,6 +127,48 @@ test('TexTeller setup is independent of MFR and commits only after validation', 
     'changed',
     'dispose-texteller',
   ]);
+});
+
+test('screen2tex setup validates only its own model and leaves the other engines alone', async () => {
+  const service = setup();
+  await service.update({ mfrModelPath: '/models/working-mfr' });
+  service.events.length = 0;
+  await service.update({ ocrEngine: 'screen2tex', screen2texModelPath: '/models/screen2tex' });
+  assert.equal(service.read().ocrEngine, 'screen2tex');
+  assert.equal(service.read().mfrModelPath, '/models/working-mfr');
+  assert.equal(service.read().screen2texModelPath, '/models/screen2tex');
+  assert.deepEqual(service.events, [
+    'prepare-screen2tex',
+    'persist',
+    'commit-screen2tex',
+    'changed',
+    'dispose-screen2tex',
+  ]);
+  await assert.rejects(
+    service.update({ screen2texDownloadDirectory: 'relative/models' }),
+    /absolute local model folder/,
+  );
+});
+
+test('uninstalling screen2tex disables it, and only an explicit setup enables it again', async () => {
+  const cleared: string[] = [];
+  const service = setup({
+    prepareClearScreen2texModel: async () => ({
+      commit: async () => {
+        cleared.push('screen2tex');
+      },
+      dispose: async () => {},
+    }),
+  });
+  await service.update({ screen2texModelPath: '/models/screen2tex' });
+  await service.clearModel('screen2tex');
+  assert.deepEqual(cleared, ['screen2tex']);
+  assert.equal(service.read().screen2texModelPath, '');
+  assert.equal(service.read().screen2texModelEnabled, false);
+  assert.equal(service.read().mfrModelEnabled, true);
+  assert.equal(service.read().textellerModelEnabled, true);
+  await service.update({ screen2texModelPath: '/models/screen2tex' });
+  assert.equal(service.read().screen2texModelEnabled, true);
 });
 
 test('failed second local setup preserves working MFR and both directories', async () => {

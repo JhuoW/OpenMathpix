@@ -7,6 +7,7 @@ const statuses: EngineStatuses = {
   mfr: { state: 'ready' },
   paddleocr: { state: 'inactive' },
   texteller: { state: 'inactive' },
+  screen2tex: { state: 'inactive' },
 };
 const filesPresent: MfrStatus = {
   state: 'ready',
@@ -83,6 +84,7 @@ test('a ready alternative stays inactive until selected, and does not hide the c
     mfr: { state: 'ready' },
     paddleocr: { state: 'ready' },
     texteller: { state: 'ready' },
+    screen2tex: { state: 'ready' },
   };
   const model = { ...filesPresent, operational: true };
   const localSelected = {
@@ -105,6 +107,7 @@ test('two local models have independent readiness and uninstall state', () => {
   const ready: EngineStatuses = {
     mfr: { state: 'ready' },
     texteller: { state: 'ready' },
+    screen2tex: { state: 'ready' },
     paddleocr: { state: 'inactive' },
   };
   const selected = {
@@ -130,5 +133,49 @@ test('two local models have independent readiness and uninstall state', () => {
   assert.equal(
     engineIsActive('texteller', { ...selected, mfrModelEnabled: false }, ready, null, loaded),
     true,
+  );
+});
+
+test('screen2tex is active only with its own model loaded and enabled', () => {
+  const ready: EngineStatuses = {
+    mfr: { state: 'ready' },
+    texteller: { state: 'ready' },
+    screen2tex: { state: 'ready' },
+    paddleocr: { state: 'inactive' },
+  };
+  const selected = {
+    ocrEngine: 'screen2tex' as const,
+    mfrModelEnabled: true,
+    textellerModelEnabled: true,
+    screen2texModelEnabled: true,
+  };
+  const loaded = { ...filesPresent, operational: true };
+  // The other models being loaded says nothing about this one.
+  assert.equal(engineIsActive('screen2tex', selected, ready, loaded, loaded), false);
+  assert.equal(engineIsActive('screen2tex', selected, ready, loaded, loaded, filesPresent), false);
+  assert.equal(engineIsActive('screen2tex', selected, ready, null, null, loaded), true);
+  assert.equal(engineIsActive('mfr', selected, ready, loaded, loaded, loaded), false);
+  assert.equal(engineIsActive('texteller', selected, ready, loaded, loaded, loaded), false);
+  assert.equal(
+    engineIsActive(
+      'screen2tex',
+      { ...selected, screen2texModelEnabled: false },
+      ready,
+      loaded,
+      loaded,
+      loaded,
+    ),
+    false,
+  );
+  assert.equal(
+    engineIsActive(
+      'screen2tex',
+      selected,
+      { ...ready, screen2tex: { state: 'error' } },
+      null,
+      null,
+      loaded,
+    ),
+    false,
   );
 });

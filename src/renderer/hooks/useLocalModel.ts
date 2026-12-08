@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import type { LocalOCREngine, MfrStatus, ModelTestResult } from '../../shared/types';
+import {
+  LOCAL_OCR_ENGINES,
+  type LocalOCREngine,
+  type MfrStatus,
+  type ModelTestResult,
+} from '../../shared/types';
 import { useAppStore } from '../store';
 import { localModelInstalled, settingsSession } from '../settings-session';
 import { cleanSettingsError } from '../settings-autosave';
@@ -39,28 +44,42 @@ export const LOCAL_MODELS: Record<
       'tokenizer.json',
     ],
   },
+  screen2tex: {
+    name: 'screen2tex',
+    sizeMb: 40,
+    files: ['encoder.int8.onnx', 'decoder_mtp.int8.onnx', 'student_onnx.json', 'vocab.json'],
+  },
 };
 
 const BUSY: MfrStatus['state'][] = ['downloading', 'validating', 'loading', 'clearing'];
 
 function api(engine: LocalOCREngine) {
-  return engine === 'mfr'
-    ? {
-        download: window.api.downloadMfrModel,
-        select: window.api.selectMfrModel,
-        clear: window.api.clearMfrModel,
-        chooseDirectory: window.api.selectMfrDownloadDirectory,
-        status: window.api.getMfrStatus,
-        openPage: window.api.openMfrModelPage,
-      }
-    : {
-        download: window.api.downloadTextellerModel,
-        select: window.api.selectTextellerModel,
-        clear: window.api.clearTextellerModel,
-        chooseDirectory: window.api.selectTextellerDownloadDirectory,
-        status: window.api.getTextellerStatus,
-        openPage: window.api.openTextellerModelPage,
-      };
+  return {
+    mfr: {
+      download: window.api.downloadMfrModel,
+      select: window.api.selectMfrModel,
+      clear: window.api.clearMfrModel,
+      chooseDirectory: window.api.selectMfrDownloadDirectory,
+      status: window.api.getMfrStatus,
+      openPage: window.api.openMfrModelPage,
+    },
+    texteller: {
+      download: window.api.downloadTextellerModel,
+      select: window.api.selectTextellerModel,
+      clear: window.api.clearTextellerModel,
+      chooseDirectory: window.api.selectTextellerDownloadDirectory,
+      status: window.api.getTextellerStatus,
+      openPage: window.api.openTextellerModelPage,
+    },
+    screen2tex: {
+      download: window.api.downloadScreen2texModel,
+      select: window.api.selectScreen2texModel,
+      clear: window.api.clearScreen2texModel,
+      chooseDirectory: window.api.selectScreen2texDownloadDirectory,
+      status: window.api.getScreen2texStatus,
+      openPage: window.api.openScreen2texModelPage,
+    },
+  }[engine];
 }
 
 export type ModelOperation = 'download' | 'select' | 'clear' | 'location' | 'test';
@@ -69,13 +88,11 @@ export type ModelOperation = 'download' | 'select' | 'clear' | 'location' | 'tes
  * Everything a page needs to install, test or remove one local model. Each model is managed
  * on its own: downloading or removing one never changes the engine in use, except that the
  * engine the user is setting up becomes active once its model works, and removing the
- * model in use falls back to the other installed model.
+ * model in use falls back to another installed model.
  */
 export function useLocalModel(engine: LocalOCREngine) {
   const { t } = useI18n();
-  const status = useAppStore((state) =>
-    engine === 'mfr' ? state.mfrStatus : state.textellerStatus,
-  );
+  const status = useAppStore((state) => state[`${engine}Status`]);
   const settings = useAppStore((state) => state.settings);
   const isRecognizing = useAppStore((state) => state.isRecognizing);
   const checking = useAppStore((state) => state.engineStatuses?.[engine].state === 'checking');
@@ -85,9 +102,9 @@ export function useLocalModel(engine: LocalOCREngine) {
   const [testResult, setTestResult] = useState<ModelTestResult | null>(null);
   const info = LOCAL_MODELS[engine];
   const calls = api(engine);
-  const pathKey = engine === 'mfr' ? 'mfrModelPath' : 'textellerModelPath';
-  const enabledKey = engine === 'mfr' ? 'mfrModelEnabled' : 'textellerModelEnabled';
-  const directoryKey = engine === 'mfr' ? 'mfrDownloadDirectory' : 'textellerDownloadDirectory';
+  const pathKey = `${engine}ModelPath` as const;
+  const enabledKey = `${engine}ModelEnabled` as const;
+  const directoryKey = `${engine}DownloadDirectory` as const;
   const modelPath = settings?.[pathKey] || '';
   const busy = operation !== null || checking || (!!status && BUSY.includes(status.state));
   const disabled = busy || isRecognizing || !status;
@@ -104,8 +121,12 @@ export function useLocalModel(engine: LocalOCREngine) {
       : undefined;
 
   const setStatus = (fresh: MfrStatus) => {
-    if (engine === 'mfr') useAppStore.getState().setMfrStatus(fresh);
-    else useAppStore.getState().setTextellerStatus(fresh);
+    const store = useAppStore.getState();
+    ({
+      mfr: store.setMfrStatus,
+      texteller: store.setTextellerStatus,
+      screen2tex: store.setScreen2texStatus,
+    })[engine](fresh);
   };
 
   const keep = (fresh: Awaited<ReturnType<typeof calls.download>>, ...keys: string[]) => {
@@ -166,10 +187,10 @@ export function useLocalModel(engine: LocalOCREngine) {
       setStatus(await calls.status());
       setTestResult(null);
       const snapshot = settingsSession.getSnapshot();
-      // Keep snipping working: after removing the model in use, switch to the other
+      // Keep snipping working: after removing the model in use, switch to another
       // installed local model instead of leaving no usable engine.
-      const other: LocalOCREngine = engine === 'mfr' ? 'texteller' : 'mfr';
-      if (snapshot.applied?.ocrEngine === engine && localModelInstalled(other)) {
+      const other = LOCAL_OCR_ENGINES.find((name) => name !== engine && localModelInstalled(name));
+      if (snapshot.applied?.ocrEngine === engine && other) {
         settingsSession.edit('ocrEngine', other, true);
         showToast(
           t(

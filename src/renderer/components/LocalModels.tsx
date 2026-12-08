@@ -42,7 +42,8 @@ export default function LocalModels({
   const { t } = useI18n();
   const mfr = useLocalModel('mfr');
   const texteller = useLocalModel('texteller');
-  const models = [mfr, texteller];
+  const screen2tex = useLocalModel('screen2tex');
+  const models = [mfr, texteller, screen2tex];
   const selectedModel = models.find((model) => model.engine === selected);
   const settings = useAppStore((state) => state.settings);
   const modelSource =
@@ -176,10 +177,17 @@ function ModelRow({
   engineInUse?: string;
 }) {
   const { t, message } = useI18n();
-  const { settings, engineStatuses, mfrStatus, textellerStatus } = useAppStore();
+  const { settings, engineStatuses, mfrStatus, textellerStatus, screen2texStatus } = useAppStore();
   const inUse =
     !!settings &&
-    engineIsActive(model.engine, settings, engineStatuses, mfrStatus, textellerStatus);
+    engineIsActive(
+      model.engine,
+      settings,
+      engineStatuses,
+      mfrStatus,
+      textellerStatus,
+      screen2texStatus,
+    );
   const { status, info } = model;
   const name = info.name;
   const badge = inUse

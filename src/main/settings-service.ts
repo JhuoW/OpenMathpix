@@ -1,4 +1,4 @@
-import type { AppSettings, LocalOCREngine } from '../shared/types';
+import { LOCAL_OCR_ENGINES, type AppSettings, type LocalOCREngine } from '../shared/types';
 import { validateSettingsUpdates } from '../shared/settings';
 import { isAbsolute } from 'node:path';
 import type { CloudEngine } from './engine-configuration';
@@ -30,6 +30,11 @@ interface SettingsDependencies {
     options?: { allowMissingDefault?: boolean },
   ): Promise<PreparedModel>;
   prepareClearTextellerModel?(): Promise<PreparedModelClear>;
+  prepareScreen2texModel?(
+    directory?: string,
+    options?: { allowMissingDefault?: boolean },
+  ): Promise<PreparedModel>;
+  prepareClearScreen2texModel?(): Promise<PreparedModelClear>;
   testCloud(settings: AppSettings): Promise<void>;
   validationStarted?(settings: AppSettings): void;
   validationFailed?(settings: AppSettings, error: unknown): void;
@@ -47,6 +52,9 @@ const recognitionKeys = [
   'textellerModelPath',
   'textellerModelEnabled',
   'textellerDownloadDirectory',
+  'screen2texModelPath',
+  'screen2texModelEnabled',
+  'screen2texDownloadDirectory',
 ] as const;
 
 /** Serialize recognition changes, while ordinary preferences can apply during network checks. */
@@ -57,10 +65,14 @@ export function createSettingsService(deps: SettingsDependencies) {
     if (updates.mfrModelPath !== undefined) updates = { ...updates, mfrModelEnabled: true };
     if (updates.textellerModelPath !== undefined)
       updates = { ...updates, textellerModelEnabled: true };
+    if (updates.screen2texModelPath !== undefined)
+      updates = { ...updates, screen2texModelEnabled: true };
     if (
-      [updates.mfrDownloadDirectory, updates.textellerDownloadDirectory].some(
-        (value) => value && !isAbsolute(value),
-      )
+      [
+        updates.mfrDownloadDirectory,
+        updates.textellerDownloadDirectory,
+        updates.screen2texDownloadDirectory,
+      ].some((value) => value && !isAbsolute(value))
     ) {
       throw new Error('Select an absolute local model folder path.');
     }
@@ -69,6 +81,8 @@ export function createSettingsService(deps: SettingsDependencies) {
       updates.mfrDownloadDirectory,
       updates.textellerModelPath,
       updates.textellerDownloadDirectory,
+      updates.screen2texModelPath,
+      updates.screen2texDownloadDirectory,
     ]) {
       if (directory) deps.assertModelDirectory?.(directory);
     }
@@ -76,7 +90,7 @@ export function createSettingsService(deps: SettingsDependencies) {
     const next = { ...previous, ...updates };
     const prepared: PreparedModel[] = [];
     try {
-      for (const engine of ['mfr', 'texteller'] as const) {
+      for (const engine of LOCAL_OCR_ENGINES) {
         const pathKey = `${engine}ModelPath` as const;
         const enabledKey = `${engine}ModelEnabled` as const;
         if (
@@ -84,7 +98,11 @@ export function createSettingsService(deps: SettingsDependencies) {
           (updates[pathKey] !== undefined ||
             (next.ocrEngine === engine && updates.ocrEngine !== undefined))
         ) {
-          const prepare = engine === 'mfr' ? deps.prepareModel : deps.prepareTextellerModel;
+          const prepare = {
+            mfr: deps.prepareModel,
+            texteller: deps.prepareTextellerModel,
+            screen2tex: deps.prepareScreen2texModel,
+          }[engine];
           if (!prepare) throw new Error('Local model setup is unavailable.');
           prepared.push(
             await prepare(next[pathKey] || undefined, {
@@ -140,7 +158,11 @@ export function createSettingsService(deps: SettingsDependencies) {
     },
     clearModel(engine: LocalOCREngine = 'mfr'): Promise<AppSettings> {
       const task = recognitionQueue.then(async () => {
-        const prepare = engine === 'mfr' ? deps.prepareClearModel : deps.prepareClearTextellerModel;
+        const prepare = {
+          mfr: deps.prepareClearModel,
+          texteller: deps.prepareClearTextellerModel,
+          screen2tex: deps.prepareClearScreen2texModel,
+        }[engine];
         if (!prepare) throw new Error('Model cache cleanup is unavailable.');
         const prepared = await prepare();
         const pathKey = `${engine}ModelPath` as const;

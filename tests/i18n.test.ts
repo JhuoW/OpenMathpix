@@ -38,6 +38,31 @@ test('engine activation and local model setup have clear localized messages', ()
   assert.equal(translate('en', 'Local TexTeller'), 'Local TexTeller');
   assert.notEqual(translate('zh-CN', 'Local TexTeller'), 'Local TexTeller');
   assert.match(translate('zh-CN', '{model} is ready', { model: 'TexTeller' }), /TexTeller/);
+  assert.equal(translate('en', 'Local screen2tex'), 'Local screen2tex');
+  assert.equal(translate('zh-CN', 'Local screen2tex'), '本地 screen2tex');
+  // The model is licensed for non-commercial use only; both languages say so before download.
+  const description =
+    'Small offline model for printed and handwritten formulas (non-commercial use only)';
+  assert.match(translate('en', description), /non-commercial use only/);
+  assert.match(translate('zh-CN', description), /仅限非商业使用/);
+  assert.equal(
+    localizeError('en', 'screen2tex 模型文件不兼容或已损坏，请重新下载模型。'),
+    'The screen2tex model files are incompatible or corrupt. Please download the model again.',
+  );
+  assert.equal(
+    localizeError(
+      'zh-CN',
+      'screen2tex model is not ready. Download it or use Import Existing Model in Settings.',
+    ),
+    'screen2tex 模型尚未就绪，请在设置中下载模型或点击“导入已有模型”。',
+  );
+  assert.match(
+    localizeError(
+      'zh-CN',
+      'Missing or unreadable files: vocab.json. Download the four original files from the linked screen2tex revision, then select the folder containing them.',
+    ),
+    /^缺失或无法读取的文件：vocab\.json。 请从链接中的 screen2tex 版本页面下载全部四个原始文件/,
+  );
   assert.match(
     translate('en', 'Offline formula recognition, about {size} MB, no API account needed', {
       size: 179,

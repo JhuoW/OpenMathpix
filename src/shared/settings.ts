@@ -10,7 +10,12 @@ export function validateSettingsUpdates(input: unknown): Partial<AppSettings> {
   for (const [key, value] of Object.entries(input)) {
     switch (key) {
       case 'ocrEngine':
-        if (value !== 'mfr' && value !== 'paddleocr' && value !== 'texteller')
+        if (
+          value !== 'mfr' &&
+          value !== 'paddleocr' &&
+          value !== 'texteller' &&
+          value !== 'screen2tex'
+        )
           throw new Error('Unsupported OCR engine.');
         updates.ocrEngine = value;
         break;
@@ -18,6 +23,8 @@ export function validateSettingsUpdates(input: unknown): Partial<AppSettings> {
       case 'mfrDownloadDirectory':
       case 'textellerModelPath':
       case 'textellerDownloadDirectory':
+      case 'screen2texModelPath':
+      case 'screen2texDownloadDirectory':
         if (typeof value !== 'string' || value.includes('\0')) {
           throw new Error('Local model directory must be a valid path.');
         }
@@ -110,6 +117,7 @@ export function validateSettingsUpdates(input: unknown): Partial<AppSettings> {
         break;
       case 'mfrModelEnabled':
       case 'textellerModelEnabled':
+      case 'screen2texModelEnabled':
         if (typeof value !== 'boolean') throw new Error('Invalid local model state.');
         updates[key] = value;
         break;

@@ -9,6 +9,9 @@ export type EditableSetting = Exclude<
   | 'textellerModelPath'
   | 'textellerDownloadDirectory'
   | 'textellerModelEnabled'
+  | 'screen2texModelPath'
+  | 'screen2texDownloadDirectory'
+  | 'screen2texModelEnabled'
 >;
 export type SettingsGroup =
   | 'recognition'

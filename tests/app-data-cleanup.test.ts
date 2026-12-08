@@ -111,6 +111,51 @@ test('both local engines clean recorded roots using their own file allowlists', 
   );
 });
 
+test('screen2tex downloads are removed by their own file allowlist', async (t) => {
+  const { root, profile } = await fixture(t);
+  const screen2tex = join(root, 'screen2tex-root', 'models', 'screen2tex', REVISION);
+  await registerManagedDownload(profile, screen2tex);
+  for (const name of ['encoder.int8.onnx', 'decoder_mtp.int8.onnx.part', 'vocab.json']) {
+    await writeFile(join(screen2tex, name), 'screen2tex download');
+  }
+  await writeFile(join(screen2tex, 'tokenizer.json'), 'unrelated file of another model');
+  await cleanupAppData(profile);
+  assert.equal(existsSync(join(screen2tex, 'encoder.int8.onnx')), false);
+  assert.equal(existsSync(join(screen2tex, 'decoder_mtp.int8.onnx.part')), false);
+  assert.equal(existsSync(join(screen2tex, 'vocab.json')), false);
+  assert.equal(
+    await readFile(join(screen2tex, 'tokenizer.json'), 'utf8'),
+    'unrelated file of another model',
+  );
+});
+
+test('Keep and upgrade preflight also blocks a screen2tex model inside the installation tree', async (t) => {
+  const { root, profile } = await fixture(t);
+  const install = join(root, 'installed-app');
+  const model = join(install, 'imported-screen2tex');
+  await mkdir(model, { recursive: true });
+  await writeFile(join(profile, 'config.json'), JSON.stringify({ screen2texModelPath: model }));
+  await assert.rejects(
+    assertModelsOutsideInstallDirectory(profile, install),
+    /inside the installation folder/,
+  );
+  const storage = join(install, 'storage');
+  await mkdir(join(storage, 'models', 'screen2tex', REVISION), { recursive: true });
+  await writeFile(
+    join(profile, 'config.json'),
+    JSON.stringify({ screen2texDownloadDirectory: storage }),
+  );
+  await assert.rejects(
+    assertModelsOutsideInstallDirectory(profile, install),
+    /inside the installation folder/,
+  );
+  await writeFile(
+    join(profile, 'config.json'),
+    JSON.stringify({ screen2texDownloadDirectory: join(root, 'elsewhere') }),
+  );
+  await assertModelsOutsideInstallDirectory(profile, install);
+});
+
 test('legacy TexTeller settings adopt the saved root and active location only', async (t) => {
   const { root, profile } = await fixture(t);
   const directory = join(root, 'texteller-root', 'models', 'texteller', REVISION);

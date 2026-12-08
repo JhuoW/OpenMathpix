@@ -1,5 +1,11 @@
 import { BrowserWindow } from 'electron';
-import { IPC, type AppSettings, type EngineStatuses, type EngineStatus } from '../shared/types';
+import {
+  IPC,
+  LOCAL_OCR_ENGINES,
+  type AppSettings,
+  type EngineStatuses,
+  type EngineStatus,
+} from '../shared/types';
 import { cloudConfigurationFingerprint, type CloudEngine } from './engine-configuration';
 import { getSettings, isCloudConfigurationVerified } from './store';
 import { localModels } from './mfr';
@@ -12,9 +18,10 @@ export async function getEngineStatuses(): Promise<EngineStatuses> {
     mfr: { state: 'inactive' },
     paddleocr: { state: 'inactive' },
     texteller: { state: 'inactive' },
+    screen2tex: { state: 'inactive' },
   };
   await Promise.all(
-    (['mfr', 'texteller'] as const).map(async (engine) => {
+    LOCAL_OCR_ENGINES.map(async (engine) => {
       try {
         const model = await localModels[engine].getStatus();
         statuses[engine] = {

@@ -6,13 +6,16 @@ import { copyResult } from '../copy';
 import { InlineFormula } from '../components/FormulaPreview';
 import { CopyIcon, TrashIcon } from '../components/Icons';
 
+/** Results of the local formula models, which are always a single formula. */
+const LOCAL_PIPELINES = new Set<HistoryItem['pipeline']>(['MFR-1.5', 'TexTeller', 'screen2tex']);
+
 function toResult(item: HistoryItem): OCRResult {
   return {
     latex: item.resultLatex,
     markdown: item.resultMarkdown,
     text: item.resultText,
     rawResponse: null,
-    kind: item.pipeline === 'MFR-1.5' || item.pipeline === 'TexTeller' ? 'formula' : 'document',
+    kind: LOCAL_PIPELINES.has(item.pipeline) ? 'formula' : 'document',
     historyId: item.id,
   };
 }
@@ -149,8 +152,7 @@ export default function History() {
                     </span>
                   </span>
                   <span className="block truncate text-sm text-gray-700 dark:text-gray-200">
-                    {(item.pipeline === 'MFR-1.5' || item.pipeline === 'TexTeller') &&
-                    item.resultLatex ? (
+                    {LOCAL_PIPELINES.has(item.pipeline) && item.resultLatex ? (
                       <InlineFormula latex={item.resultLatex} />
                     ) : (
                       (item.resultText || item.resultMarkdown || item.resultLatex).slice(0, 120)

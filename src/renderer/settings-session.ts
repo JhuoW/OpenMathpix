@@ -1,13 +1,12 @@
 import { createSettingsAutosave } from './settings-autosave';
 import { useAppStore } from './store';
 import { engineIsActive } from './engine-status';
+import type { LocalOCREngine } from '../shared/types';
 
 /** True when the local engine's model is installed and verified, i.e. it can be used now. */
-export function localModelInstalled(engine: 'mfr' | 'texteller'): boolean {
-  const { settings, mfrStatus, textellerStatus } = useAppStore.getState();
-  const status = engine === 'mfr' ? mfrStatus : textellerStatus;
-  const enabled = engine === 'mfr' ? settings?.mfrModelEnabled : settings?.textellerModelEnabled;
-  return !!enabled && status?.state === 'ready';
+export function localModelInstalled(engine: LocalOCREngine): boolean {
+  const state = useAppStore.getState();
+  return !!state.settings?.[`${engine}ModelEnabled`] && state[`${engine}Status`]?.state === 'ready';
 }
 
 export const settingsSession = createSettingsAutosave(
@@ -24,10 +23,18 @@ export const settingsSession = createSettingsAutosave(
  * use does not work either, there is nothing to protect and the choice applies at once.
  */
 export function engineInUseWorks(): boolean {
-  const { settings, engineStatuses, mfrStatus, textellerStatus } = useAppStore.getState();
+  const { settings, engineStatuses, mfrStatus, textellerStatus, screen2texStatus } =
+    useAppStore.getState();
   return (
     !!settings &&
-    engineIsActive(settings.ocrEngine, settings, engineStatuses, mfrStatus, textellerStatus)
+    engineIsActive(
+      settings.ocrEngine,
+      settings,
+      engineStatuses,
+      mfrStatus,
+      textellerStatus,
+      screen2texStatus,
+    )
   );
 }
 

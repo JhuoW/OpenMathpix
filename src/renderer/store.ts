@@ -35,6 +35,7 @@ interface AppState {
   settings: AppSettings | null;
   mfrStatus: MfrStatus | null;
   textellerStatus: MfrStatus | null;
+  screen2texStatus: MfrStatus | null;
   engineStatuses: EngineStatuses | null;
   hotkeyStatus: HotkeyStatus | null;
 
@@ -56,6 +57,7 @@ interface AppState {
   setSettings: (s: AppSettings) => void;
   setMfrStatus: (status: MfrStatus) => void;
   setTextellerStatus: (status: MfrStatus) => void;
+  setScreen2texStatus: (status: MfrStatus) => void;
   setEngineStatuses: (statuses: EngineStatuses) => void;
   setHotkeyStatus: (status: HotkeyStatus) => void;
   showToast: (msg: string, durationMs?: number) => void;
@@ -88,6 +90,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   settings: null,
   mfrStatus: null,
   textellerStatus: null,
+  screen2texStatus: null,
   engineStatuses: null,
   hotkeyStatus: null,
 
@@ -134,6 +137,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setSettings: (settings) => set({ settings }),
   setMfrStatus: (mfrStatus) => set({ mfrStatus }),
   setTextellerStatus: (textellerStatus) => set({ textellerStatus }),
+  setScreen2texStatus: (screen2texStatus) => set({ screen2texStatus }),
   setEngineStatuses: (engineStatuses) => set({ engineStatuses }),
   setHotkeyStatus: (hotkeyStatus) => set({ hotkeyStatus }),
   showToast: (msg, durationMs = 2500) => {

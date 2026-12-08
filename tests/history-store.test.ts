@@ -178,6 +178,7 @@ test('all mutation and pagination parameters are validated and trimming zero cle
     store.trim(0);
     assert.deepEqual(store.list(), []);
     assert.equal(store.add('TexTeller', 'thumb', 'next', 'next', 'next'), id + 1);
+    assert.equal(store.add('screen2tex', 'thumb', 'last', 'last', 'last'), id + 2);
   });
 });
 

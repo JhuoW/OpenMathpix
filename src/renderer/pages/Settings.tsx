@@ -2,6 +2,7 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import type {
   AfterSnipAction,
   Language,
+  LocalOCREngine,
   OCREngine,
   Pipeline,
   OutputFormat,
@@ -32,7 +33,7 @@ const pipelines: { value: Pipeline; label: string; desc: string }[] = [
     desc: 'Upgraded vision-language document parsing',
   },
 ];
-// Local engines first, so the two offline models can be compared side by side.
+// Local engines first, so the offline models can be compared side by side.
 const engines: { value: OCREngine; label: TranslationKey; desc: TranslationKey }[] = [
   {
     value: 'mfr',
@@ -43,6 +44,11 @@ const engines: { value: OCREngine; label: TranslationKey; desc: TranslationKey }
     value: 'texteller',
     label: 'Local TexTeller',
     desc: 'Most accurate offline model for long and complex formulas',
+  },
+  {
+    value: 'screen2tex',
+    label: 'Local screen2tex',
+    desc: 'Small offline model for printed and handwritten formulas (non-commercial use only)',
   },
   {
     value: 'paddleocr',
@@ -99,7 +105,7 @@ export default function Settings() {
   const [showToken, setShowToken] = useState(false);
   const hotkeyStatus = useAppStore((state) => state.hotkeyStatus);
   const [retryingHotkey, setRetryingHotkey] = useState(false);
-  const { engineStatuses, mfrStatus, textellerStatus } = useAppStore();
+  const { engineStatuses, mfrStatus, textellerStatus, screen2texStatus } = useAppStore();
   const tab = useAppStore((state) => state.settingsTab);
   const setTab = useAppStore((state) => state.setSettingsTab);
   const [clearingHistory, setClearingHistory] = useState(false);
@@ -110,7 +116,12 @@ export default function Settings() {
 
   if (!local || !applied) return null;
   const localEngine = local.ocrEngine !== 'paddleocr';
-  const modelStatus = local.ocrEngine === 'texteller' ? textellerStatus : mfrStatus;
+  const modelStatus =
+    local.ocrEngine === 'texteller'
+      ? textellerStatus
+      : local.ocrEngine === 'screen2tex'
+        ? screen2texStatus
+        : mfrStatus;
   const hasErrors = Object.keys(errors).length > 0;
   const activeEngine = engineIsActive(
     local.ocrEngine,
@@ -118,6 +129,7 @@ export default function Settings() {
     engineStatuses,
     mfrStatus,
     textellerStatus,
+    screen2texStatus,
   );
   const cloudDraftDirty =
     local.ocrEngine !== applied.ocrEngine ||
@@ -130,8 +142,16 @@ export default function Settings() {
   // switched to right away says so in grey; anything not set up is grey "Inactive".
   const engineBadge = (engine: OCREngine): { text: string; className: string } => {
     const model =
-      engine === 'mfr' ? mfrStatus : engine === 'texteller' ? textellerStatus : undefined;
-    if (engineIsActive(engine, applied, engineStatuses, mfrStatus, textellerStatus))
+      engine === 'mfr'
+        ? mfrStatus
+        : engine === 'texteller'
+          ? textellerStatus
+          : engine === 'screen2tex'
+            ? screen2texStatus
+            : undefined;
+    if (
+      engineIsActive(engine, applied, engineStatuses, mfrStatus, textellerStatus, screen2texStatus)
+    )
       return { text: t('Active'), className: 'text-green-600 dark:text-green-400' };
     if (model?.state === 'downloading')
       return { text: t('Downloading...'), className: 'text-blue-600 dark:text-blue-400' };
@@ -158,9 +178,16 @@ export default function Settings() {
   const engineInUse =
     localEngine &&
     local.ocrEngine !== applied.ocrEngine &&
-    !localModelInstalled(local.ocrEngine as 'mfr' | 'texteller') &&
+    !localModelInstalled(local.ocrEngine as LocalOCREngine) &&
     appliedLabel &&
-    engineIsActive(applied.ocrEngine, applied, engineStatuses, mfrStatus, textellerStatus)
+    engineIsActive(
+      applied.ocrEngine,
+      applied,
+      engineStatuses,
+      mfrStatus,
+      textellerStatus,
+      screen2texStatus,
+    )
       ? t(appliedLabel)
       : undefined;
   // The saved hotkey could not be registered, e.g. at startup while another app owns it.
@@ -410,7 +437,7 @@ export default function Settings() {
               </section>
             )}
             <LocalModels
-              selected={localEngine ? (local.ocrEngine as 'mfr' | 'texteller') : null}
+              selected={localEngine ? (local.ocrEngine as LocalOCREngine) : null}
               engineInUse={engineInUse}
             />
           </>

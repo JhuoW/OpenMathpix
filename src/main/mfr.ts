@@ -1,6 +1,11 @@
 import { IPC } from '../shared/types';
 import { MFR_FILES, MFR_REVISION, mfrFileUrl } from '../services/mfr-model';
 import { TEXTELLER_FILES, TEXTELLER_REVISION, textellerFileUrl } from '../services/texteller-model';
+import {
+  SCREEN2TEX_FILES,
+  SCREEN2TEX_REVISION,
+  screen2texFileUrl,
+} from '../services/screen2tex-model';
 import { createLocalModel } from './local-model';
 export type { PreparedMfrModel, PreparedClearMfrModel } from './local-model';
 
@@ -24,6 +29,17 @@ export const localModels = {
     fileUrl: textellerFileUrl,
     downloadGuide:
       'You can also download the six model files from Hugging Face and use Import Existing Model.',
+  }),
+  screen2tex: createLocalModel({
+    engine: 'screen2tex',
+    folder: 'screen2tex',
+    label: 'screen2tex',
+    revision: SCREEN2TEX_REVISION,
+    files: SCREEN2TEX_FILES,
+    channel: IPC.SCREEN2TEX_STATUS,
+    fileUrl: screen2texFileUrl,
+    downloadGuide:
+      'You can also download the four model files from Hugging Face and use Import Existing Model.',
   }),
 };
 // Keep the established MFR API available to existing callers and integrations.

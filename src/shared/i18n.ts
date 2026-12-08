@@ -8,6 +8,7 @@ const chinese = {
   'New Snip': '新建截图',
   'Local MFR-1.5': '本地 MFR-1.5',
   'Local TexTeller': '本地 TexTeller',
+  'Local screen2tex': '本地 screen2tex',
   'Paused {percent}%': '已暂停 {percent}%',
   'A picture of the formula, for slides and chat apps without LaTeX':
     '公式图片，适合不支持 LaTeX 的幻灯片和聊天软件',
@@ -65,6 +66,9 @@ const chinese = {
     '已有模型文件，或想使用 PaddleOCR 云端 API？',
   'Also available from the View → Language menu.': '也可通过“视图 → 语言”菜单切换。',
   'Best for long, multi-line and complex formulas.': '最适合长公式、多行公式和复杂公式。',
+  Handwriting: '支持手写',
+  'Smallest download. Reads printed and handwritten formulas. Non-commercial use only.':
+    '下载体积最小，可识别印刷体和手写公式。仅限非商业使用。',
   'Change {model} storage location': '更改 {model} 的存储位置',
   'Checking and loading {model}...': '正在检查并加载 {model}…',
   'Choose a model': '选择模型',
@@ -128,6 +132,8 @@ const chinese = {
   'Model disconnected. Switched to {model}.': '已断开模型，已切换到 {model}。',
   'Most accurate offline model for long and complex formulas':
     '最准确的离线模型，擅长长公式和复杂公式',
+  'Small offline model for printed and handwritten formulas (non-commercial use only)':
+    '小巧的离线模型，可识别印刷体和手写公式（仅限非商业使用）',
   'Downloading {model}...': '正在下载 {model}…',
   '{model} is ready': '{model} 已就绪',
   '{model} model download': '{model} 模型下载进度',
@@ -142,6 +148,14 @@ const chinese = {
     '也可以从 Hugging Face 手动下载六个模型文件，然后点击“导入已有模型”。',
   'TexTeller model is not ready. Download it or use Import Existing Model in Settings.':
     'TexTeller 模型尚未就绪，请在设置中下载模型或点击“导入已有模型”。',
+  'Select an accessible folder containing the screen2tex model files.':
+    '请选择包含 screen2tex 模型文件且可访问的文件夹。',
+  'Download the four original files from the linked screen2tex revision, then select the folder containing them.':
+    '请从链接中的 screen2tex 版本页面下载全部四个原始文件，再选择包含这些文件的文件夹。',
+  'You can also download the four model files from Hugging Face and use Import Existing Model.':
+    '也可以从 Hugging Face 手动下载四个模型文件，然后点击“导入已有模型”。',
+  'screen2tex model is not ready. Download it or use Import Existing Model in Settings.':
+    'screen2tex 模型尚未就绪，请在设置中下载模型或点击“导入已有模型”。',
   'The local model is inactive. Download or import a model in Settings first.':
     '本地模型尚未启用，请先在设置中下载或导入模型。',
   'Model removal was incomplete. Retry Uninstall Model in Settings.':
@@ -543,6 +557,12 @@ const engineErrors: Record<string, string> = {
     'The TexTeller engine has closed. Please enable local recognition again.',
   'TexTeller 正在识别另一张截图，请稍候再试。':
     'TexTeller is recognizing another screenshot. Please wait and retry.',
+  'screen2tex 模型文件不兼容或已损坏，请重新下载模型。':
+    'The screen2tex model files are incompatible or corrupt. Please download the model again.',
+  'screen2tex 引擎已关闭，请重新启用本地识别。':
+    'The screen2tex engine has closed. Please enable local recognition again.',
+  'screen2tex 正在识别另一张截图，请稍候再试。':
+    'screen2tex is recognizing another screenshot. Please wait and retry.',
   'MFR 模型配置无效，请重新下载模型。':
     'Invalid MFR configuration. Please download the model again.',
   'MFR 图像处理配置不兼容，请重新下载官方 MFR-1.5 模型。':

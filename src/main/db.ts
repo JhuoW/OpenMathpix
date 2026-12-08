@@ -15,6 +15,7 @@ const RESULT_KEYS = ['resultLatex', 'resultMarkdown', 'resultText'] as const;
 const PIPELINES = new Set<HistoryItem['pipeline']>([
   'MFR-1.5',
   'TexTeller',
+  'screen2tex',
   'PP-OCRv5',
   'PP-StructureV3',
   'PaddleOCR-VL',

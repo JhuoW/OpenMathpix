@@ -22,7 +22,12 @@ export function useEngineStatuses() {
         (error: unknown) => {
           if (!active || requested !== revision) return;
           const failed = { state: 'error' as const, error: cleanSettingsError(error) };
-          setEngineStatuses({ mfr: failed, paddleocr: failed, texteller: failed });
+          setEngineStatuses({
+            mfr: failed,
+            paddleocr: failed,
+            texteller: failed,
+            screen2tex: failed,
+          });
         },
       );
     };

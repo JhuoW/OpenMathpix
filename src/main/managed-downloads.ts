@@ -12,6 +12,7 @@ import {
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { MFR_FILES } from '../services/mfr-model';
 import { TEXTELLER_FILES } from '../services/texteller-model';
+import { SCREEN2TEX_FILES } from '../services/screen2tex-model';
 
 export const DOWNLOAD_LEDGER = 'managed-downloads.json';
 export const DOWNLOAD_MARKER = '.openmathpix-managed-model.json';
@@ -22,6 +23,7 @@ const TOKEN = /^[a-f0-9-]{36}$/;
 const MODEL_NAMES = {
   'mfr-1.5': new Set(MFR_FILES.flatMap(({ name }) => [name, `${name}.part`])),
   texteller: new Set(TEXTELLER_FILES.flatMap(({ name }) => [name, `${name}.part`])),
+  screen2tex: new Set(SCREEN2TEX_FILES.flatMap(({ name }) => [name, `${name}.part`])),
 };
 
 function modelNames(directory: string): Set<string> {

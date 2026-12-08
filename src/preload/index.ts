@@ -146,6 +146,21 @@ const api = {
       ipcRenderer.removeListener(IPC.TEXTELLER_STATUS, handler);
     };
   },
+  getScreen2texStatus: (): Promise<MfrStatus> => ipcRenderer.invoke(IPC.SCREEN2TEX_GET_STATUS),
+  downloadScreen2texModel: (): Promise<AppSettings> => ipcRenderer.invoke(IPC.SCREEN2TEX_DOWNLOAD),
+  selectScreen2texModel: (): Promise<AppSettings | null> =>
+    ipcRenderer.invoke(IPC.SCREEN2TEX_SELECT),
+  selectScreen2texDownloadDirectory: (): Promise<AppSettings | null> =>
+    ipcRenderer.invoke(IPC.SCREEN2TEX_SELECT_DOWNLOAD_DIRECTORY),
+  clearScreen2texModel: (): Promise<AppSettings | null> => ipcRenderer.invoke(IPC.SCREEN2TEX_CLEAR),
+  openScreen2texModelPage: (): Promise<void> => ipcRenderer.invoke(IPC.SCREEN2TEX_OPEN_MODEL_PAGE),
+  onScreen2texStatus: (cb: (status: MfrStatus) => void) => {
+    const handler = (_: Electron.IpcRendererEvent, status: MfrStatus) => cb(status);
+    ipcRenderer.on(IPC.SCREEN2TEX_STATUS, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC.SCREEN2TEX_STATUS, handler);
+    };
+  },
 
   // Settings
   getSettings: (): Promise<AppSettings> => ipcRenderer.invoke(IPC.GET_SETTINGS),

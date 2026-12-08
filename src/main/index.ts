@@ -428,6 +428,8 @@ app.whenReady().then(async () => {
     prepareClearModel: prepareClearMfrModel,
     prepareTextellerModel: localModels.texteller.prepare,
     prepareClearTextellerModel: localModels.texteller.prepareClear,
+    prepareScreen2texModel: localModels.screen2tex.prepare,
+    prepareClearScreen2texModel: localModels.screen2tex.prepareClear,
     testCloud: testConnection,
     validationStarted: (settings) => cloudEngineStatus(settings, { state: 'checking' }),
     validationFailed: (settings, error) =>

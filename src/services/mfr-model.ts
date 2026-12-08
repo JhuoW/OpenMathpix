@@ -146,7 +146,9 @@ export async function validateMfrDirectory(
         invalid.length ? `Incomplete, corrupt, or incompatible files: ${invalid.join(', ')}.` : '',
         modelName === 'MFR-1.5'
           ? 'Download all eight original files from the linked MFR-1.5 revision, then select the folder containing them.'
-          : 'Download all six original files from the linked TexTeller revision into one folder (without the onnx subfolder), then select that folder.',
+          : modelName === 'screen2tex'
+            ? 'Download the four original files from the linked screen2tex revision, then select the folder containing them.'
+            : 'Download all six original files from the linked TexTeller revision into one folder (without the onnx subfolder), then select that folder.',
       ]
         .filter(Boolean)
         .join(' '),

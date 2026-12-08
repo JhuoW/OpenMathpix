@@ -27,6 +27,13 @@ export const IPC = {
   TEXTELLER_CLEAR: 'texteller:clear',
   TEXTELLER_OPEN_MODEL_PAGE: 'texteller:open-model-page',
   TEXTELLER_STATUS: 'texteller:status',
+  SCREEN2TEX_GET_STATUS: 'screen2tex:status:get',
+  SCREEN2TEX_DOWNLOAD: 'screen2tex:download',
+  SCREEN2TEX_SELECT: 'screen2tex:select',
+  SCREEN2TEX_SELECT_DOWNLOAD_DIRECTORY: 'screen2tex:select-download-directory',
+  SCREEN2TEX_CLEAR: 'screen2tex:clear',
+  SCREEN2TEX_OPEN_MODEL_PAGE: 'screen2tex:open-model-page',
+  SCREEN2TEX_STATUS: 'screen2tex:status',
   MODEL_TEST: 'model:test',
   MODEL_OPEN_FOLDER: 'model:open-folder',
   MODEL_CANCEL_DOWNLOAD: 'model:cancel-download',
@@ -86,7 +93,8 @@ export interface HotkeyStatus {
 export type Pipeline = 'PP-OCRv5' | 'PP-StructureV3' | 'PaddleOCR-VL' | 'PaddleOCR-VL-1.5';
 export type OutputFormat = 'latex' | 'markdown' | 'text';
 export type Theme = 'light' | 'dark' | 'system';
-export type LocalOCREngine = 'mfr' | 'texteller';
+export const LOCAL_OCR_ENGINES = ['mfr', 'texteller', 'screen2tex'] as const;
+export type LocalOCREngine = (typeof LOCAL_OCR_ENGINES)[number];
 export type OCREngine = 'paddleocr' | LocalOCREngine;
 export interface EngineStatus {
   state: 'inactive' | 'checking' | 'ready' | 'error';
@@ -151,6 +159,9 @@ export interface AppSettings {
   textellerModelPath: string;
   textellerModelEnabled: boolean;
   textellerDownloadDirectory: string;
+  screen2texModelPath: string;
+  screen2texModelEnabled: boolean;
+  screen2texDownloadDirectory: string;
   pipeline: Pipeline;
   snipHotkey: string;
   defaultOutputFormat: OutputFormat;
@@ -195,7 +206,7 @@ export type HistoryUpdate = Partial<
 export interface HistoryItem {
   id: number;
   timestamp: string;
-  pipeline: Pipeline | 'MFR-1.5' | 'TexTeller';
+  pipeline: Pipeline | 'MFR-1.5' | 'TexTeller' | 'screen2tex';
   imageThumbnail: string;
   resultLatex: string;
   resultMarkdown: string;

@@ -9,7 +9,7 @@ import {
   installUpdate,
   startUpdate,
 } from './updates';
-import { IPC } from '../shared/types';
+import { IPC, LOCAL_OCR_ENGINES } from '../shared/types';
 import type { AppSettings, HistoryUpdate, HotkeyStatus, LocalOCREngine } from '../shared/types';
 import { recognize, testConnection } from '../services/paddleocr';
 import { getSettings } from './store';
@@ -25,6 +25,7 @@ import {
 import { createThumbnail } from './capture';
 import { localModels } from './mfr';
 import { TEXTELLER_DOWNLOAD_PAGE } from '../services/texteller-model';
+import { SCREEN2TEX_DOWNLOAD_PAGE } from '../services/screen2tex-model';
 import { getEngineStatuses, cloudEngineStatus } from './engine-status';
 import { MFR_REVISION, MODEL_HOSTS } from '../services/mfr-model';
 import { MFR_TEST_IMAGE } from '../shared/mfr-test-image';
@@ -119,7 +120,9 @@ export function registerIpcHandlers(
             ? 'MFR-1.5'
             : settings.ocrEngine === 'texteller'
               ? 'TexTeller'
-              : settings.pipeline,
+              : settings.ocrEngine === 'screen2tex'
+                ? 'screen2tex'
+                : settings.pipeline,
           thumbnail,
           result.latex,
           result.markdown,
@@ -140,29 +143,37 @@ export function registerIpcHandlers(
     ensureRunning();
     return operations.run(() => actions.connectEngine(updates));
   });
-  for (const engine of ['mfr', 'texteller'] as const) {
+  for (const engine of LOCAL_OCR_ENGINES) {
     const model = localModels[engine];
     const pathKey = `${engine}ModelPath` as const;
     const downloadKey = `${engine}DownloadDirectory` as const;
-    const label = engine === 'mfr' ? 'MFR-1.5' : 'TexTeller';
-    const channels =
-      engine === 'mfr'
-        ? {
-            GET_STATUS: IPC.MFR_GET_STATUS,
-            DOWNLOAD: IPC.MFR_DOWNLOAD,
-            SELECT: IPC.MFR_SELECT,
-            SELECT_DOWNLOAD_DIRECTORY: IPC.MFR_SELECT_DOWNLOAD_DIRECTORY,
-            CLEAR: IPC.MFR_CLEAR,
-            OPEN_MODEL_PAGE: IPC.MFR_OPEN_MODEL_PAGE,
-          }
-        : {
-            GET_STATUS: IPC.TEXTELLER_GET_STATUS,
-            DOWNLOAD: IPC.TEXTELLER_DOWNLOAD,
-            SELECT: IPC.TEXTELLER_SELECT,
-            SELECT_DOWNLOAD_DIRECTORY: IPC.TEXTELLER_SELECT_DOWNLOAD_DIRECTORY,
-            CLEAR: IPC.TEXTELLER_CLEAR,
-            OPEN_MODEL_PAGE: IPC.TEXTELLER_OPEN_MODEL_PAGE,
-          };
+    const label = { mfr: 'MFR-1.5', texteller: 'TexTeller', screen2tex: 'screen2tex' }[engine];
+    const channels = {
+      mfr: {
+        GET_STATUS: IPC.MFR_GET_STATUS,
+        DOWNLOAD: IPC.MFR_DOWNLOAD,
+        SELECT: IPC.MFR_SELECT,
+        SELECT_DOWNLOAD_DIRECTORY: IPC.MFR_SELECT_DOWNLOAD_DIRECTORY,
+        CLEAR: IPC.MFR_CLEAR,
+        OPEN_MODEL_PAGE: IPC.MFR_OPEN_MODEL_PAGE,
+      },
+      texteller: {
+        GET_STATUS: IPC.TEXTELLER_GET_STATUS,
+        DOWNLOAD: IPC.TEXTELLER_DOWNLOAD,
+        SELECT: IPC.TEXTELLER_SELECT,
+        SELECT_DOWNLOAD_DIRECTORY: IPC.TEXTELLER_SELECT_DOWNLOAD_DIRECTORY,
+        CLEAR: IPC.TEXTELLER_CLEAR,
+        OPEN_MODEL_PAGE: IPC.TEXTELLER_OPEN_MODEL_PAGE,
+      },
+      screen2tex: {
+        GET_STATUS: IPC.SCREEN2TEX_GET_STATUS,
+        DOWNLOAD: IPC.SCREEN2TEX_DOWNLOAD,
+        SELECT: IPC.SCREEN2TEX_SELECT,
+        SELECT_DOWNLOAD_DIRECTORY: IPC.SCREEN2TEX_SELECT_DOWNLOAD_DIRECTORY,
+        CLEAR: IPC.SCREEN2TEX_CLEAR,
+        OPEN_MODEL_PAGE: IPC.SCREEN2TEX_OPEN_MODEL_PAGE,
+      },
+    }[engine];
     ipcMain.handle(channels.GET_STATUS, model.getStatus);
     ipcMain.handle(channels.DOWNLOAD, () =>
       changeModel(async () => {
@@ -248,13 +259,16 @@ export function registerIpcHandlers(
       shell.openExternal(
         engine === 'mfr'
           ? `${MODEL_HOSTS[getSettings().modelSource]}/breezedeus/pix2text-mfr-1.5/tree/${MFR_REVISION}`
-          : TEXTELLER_DOWNLOAD_PAGE,
+          : engine === 'screen2tex'
+            ? SCREEN2TEX_DOWNLOAD_PAGE
+            : TEXTELLER_DOWNLOAD_PAGE,
       ),
     );
   }
   const localEngine = (value: unknown): LocalOCREngine => {
-    if (value !== 'mfr' && value !== 'texteller') throw new Error('Unknown local model.');
-    return value;
+    const engine = LOCAL_OCR_ENGINES.find((name) => name === value);
+    if (!engine) throw new Error('Unknown local model.');
+    return engine;
   };
   // Settings and the first-run guide: show what an installed model produces, using a
   // bundled sample image. The model need not be the active engine; history is untouched.

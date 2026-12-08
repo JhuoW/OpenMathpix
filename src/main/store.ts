@@ -29,6 +29,9 @@ const defaults = {
   textellerModelPath: '',
   textellerModelEnabled: true,
   textellerDownloadDirectory: '',
+  screen2texModelPath: '',
+  screen2texModelEnabled: true,
+  screen2texDownloadDirectory: '',
   verifiedCloudConfigurations: {} as Partial<Record<CloudEngine, string>>,
 };
 
@@ -118,7 +121,9 @@ export function getSettings(): AppSettings {
   return {
     // After the one-time migration, use the user's saved engine choice. An engine this
     // version does not ship (e.g. from a pre-release build) falls back to the default.
-    ocrEngine: (['mfr', 'paddleocr', 'texteller'] as const).includes(store.get('ocrEngine', 'mfr'))
+    ocrEngine: (['mfr', 'paddleocr', 'texteller', 'screen2tex'] as const).includes(
+      store.get('ocrEngine', 'mfr'),
+    )
       ? store.get('ocrEngine', 'mfr')
       : 'mfr',
     mfrModelPath: store.get('mfrModelPath', ''),
@@ -129,6 +134,9 @@ export function getSettings(): AppSettings {
     textellerModelPath: store.get('textellerModelPath', ''),
     textellerModelEnabled: store.get('textellerModelEnabled', true),
     textellerDownloadDirectory: store.get('textellerDownloadDirectory', ''),
+    screen2texModelPath: store.get('screen2texModelPath', ''),
+    screen2texModelEnabled: store.get('screen2texModelEnabled', true),
+    screen2texDownloadDirectory: store.get('screen2texDownloadDirectory', ''),
     pipeline: store.get('pipeline') as AppSettings['pipeline'],
     snipHotkey: store.get('snipHotkey') as string,
     defaultOutputFormat: store.get('defaultOutputFormat') as AppSettings['defaultOutputFormat'],

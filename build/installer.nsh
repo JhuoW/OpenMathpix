@@ -349,7 +349,7 @@ Var appLanguage
       Pop $0
       ${NSD_CreateRadioButton} 0 62u 100% 12u "删除我的所有数据"
       Pop $uninstallDataChoice
-      ${NSD_CreateLabel} 12u 75u 96% 60u "永久删除截图识别历史、已保存的 API Key、所有设置，以及 OpenMathpix 下载的全部模型（MFR-1.5、TexTeller，包括存放在自定义位置的模型）。通过“导入已有模型”使用的外部模型文件夹不会被删除。此操作无法撤销。"
+      ${NSD_CreateLabel} 12u 75u 96% 60u "永久删除截图识别历史、已保存的 API Key、所有设置，以及 OpenMathpix 下载的全部模型（MFR-1.5、TexTeller、screen2tex，包括存放在自定义位置的模型）。通过“导入已有模型”使用的外部模型文件夹不会被删除。此操作无法撤销。"
       Pop $0
     ${Else}
       !insertmacro MUI_HEADER_TEXT "Uninstall OpenMathpix" "Do you also want to delete your OpenMathpix data?"
@@ -361,7 +361,7 @@ Var appLanguage
       Pop $0
       ${NSD_CreateRadioButton} 0 62u 100% 12u "Delete all my data"
       Pop $uninstallDataChoice
-      ${NSD_CreateLabel} 12u 75u 96% 60u "Permanently delete your snip history, saved API key, all settings and every model OpenMathpix downloaded (MFR-1.5 and TexTeller, including custom storage locations). Model folders you added with Import Existing Model are not touched. This cannot be undone."
+      ${NSD_CreateLabel} 12u 75u 96% 60u "Permanently delete your snip history, saved API key, all settings and every model OpenMathpix downloaded (MFR-1.5, TexTeller and screen2tex, including custom storage locations). Model folders you added with Import Existing Model are not touched. This cannot be undone."
       Pop $0
     ${EndIf}
     ${If} $removeUserData == 1

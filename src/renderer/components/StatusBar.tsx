@@ -11,14 +11,23 @@ export default function StatusBar() {
     error,
     mfrStatus: mfr,
     textellerStatus,
+    screen2texStatus,
     engineStatuses,
   } = useAppStore();
 
   const pipeline = settings?.pipeline ?? '---';
   const engine = settings?.ocrEngine ?? 'mfr';
   const local = engine !== 'paddleocr';
-  const mfrStatus = engine === 'texteller' ? textellerStatus : mfr;
-  const ready = engineIsActive(engine, settings, engineStatuses, mfr, textellerStatus);
+  const mfrStatus =
+    engine === 'texteller' ? textellerStatus : engine === 'screen2tex' ? screen2texStatus : mfr;
+  const ready = engineIsActive(
+    engine,
+    settings,
+    engineStatuses,
+    mfr,
+    textellerStatus,
+    screen2texStatus,
+  );
   const checking =
     engineStatuses?.[engine].state === 'checking' ||
     (local &&
@@ -61,7 +70,13 @@ export default function StatusBar() {
         </span>
         <span>
           {local
-            ? t(engine === 'mfr' ? 'Local MFR-1.5' : 'Local TexTeller')
+            ? t(
+                engine === 'mfr'
+                  ? 'Local MFR-1.5'
+                  : engine === 'screen2tex'
+                    ? 'Local screen2tex'
+                    : 'Local TexTeller',
+              )
             : t('Pipeline: {pipeline}', { pipeline })}
         </span>
       </div>

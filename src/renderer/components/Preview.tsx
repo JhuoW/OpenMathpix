@@ -29,6 +29,7 @@ export default function Preview() {
     settings,
     mfrStatus,
     textellerStatus,
+    screen2texStatus,
     engineStatuses,
     guideActive,
   } = useAppStore();
@@ -40,7 +41,16 @@ export default function Preview() {
     if (!settings) return <EmptyState />;
     // Until an engine works, the start page guides setup; it also stays for its last step.
     if (guideActive) return <GetStarted />;
-    if (engineIsActive(settings.ocrEngine, settings, engineStatuses, mfrStatus, textellerStatus))
+    if (
+      engineIsActive(
+        settings.ocrEngine,
+        settings,
+        engineStatuses,
+        mfrStatus,
+        textellerStatus,
+        screen2texStatus,
+      )
+    )
       return <EmptyState />;
     if (!engineStatuses || engineStatuses[settings.ocrEngine].state === 'checking')
       return <Preparing />;
@@ -56,7 +66,13 @@ function Preparing() {
   const { t } = useI18n();
   const engine = useAppStore((state) => state.settings?.ocrEngine);
   const name =
-    engine === 'mfr' ? 'MFR-1.5' : engine === 'texteller' ? 'TexTeller' : 'PaddleOCR API';
+    engine === 'mfr'
+      ? 'MFR-1.5'
+      : engine === 'texteller'
+        ? 'TexTeller'
+        : engine === 'screen2tex'
+          ? 'screen2tex'
+          : 'PaddleOCR API';
   return (
     <div className="flex-1 flex items-center justify-center px-8 text-center">
       <div role="status" className="max-w-sm space-y-3">

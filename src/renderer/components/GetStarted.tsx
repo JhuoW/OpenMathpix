@@ -17,13 +17,21 @@ const steps: TranslationKey[] = ['Choose a model', 'Download', 'Try it'];
  */
 export default function GetStarted() {
   const { t } = useI18n();
-  const { settings, engineStatuses, mfrStatus, textellerStatus } = useAppStore();
+  const { settings, engineStatuses, mfrStatus, textellerStatus, screen2texStatus } = useAppStore();
   const mfr = useLocalModel('mfr');
   const texteller = useLocalModel('texteller');
-  const models = [mfr, texteller];
+  const screen2tex = useLocalModel('screen2tex');
+  const models = [mfr, texteller, screen2tex];
   const ready =
     !!settings &&
-    engineIsActive(settings.ocrEngine, settings, engineStatuses, mfrStatus, textellerStatus);
+    engineIsActive(
+      settings.ocrEngine,
+      settings,
+      engineStatuses,
+      mfrStatus,
+      textellerStatus,
+      screen2texStatus,
+    );
   const preparing = models.find(
     (model) =>
       model.operation === 'download' ||
@@ -49,7 +57,7 @@ export default function GetStarted() {
 
   return (
     <div className="flex-1 overflow-auto px-6 py-6">
-      <div className="mx-auto max-w-xl">
+      <div className="mx-auto max-w-2xl">
         <h2 className="text-lg font-semibold">{t('Welcome to OpenMathpix')}</h2>
         <p className="mt-1 text-sm text-gray-500">
           {t('Set up offline formula recognition. Your screenshots never leave this computer.')}
@@ -89,7 +97,7 @@ export default function GetStarted() {
 
         {step === 1 && (
           <>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <div className="mt-5 grid gap-3 sm:grid-cols-3">
               <Choice
                 model={mfr}
                 badge={t('Recommended')}
@@ -101,6 +109,14 @@ export default function GetStarted() {
                 badge={t('Most accurate')}
                 description={t('Best for long, multi-line and complex formulas.')}
                 onChoose={() => void choose(texteller)}
+              />
+              <Choice
+                model={screen2tex}
+                badge={t('Handwriting')}
+                description={t(
+                  'Smallest download. Reads printed and handwritten formulas. Non-commercial use only.',
+                )}
+                onChoose={() => void choose(screen2tex)}
               />
             </div>
             <p className="mt-4 text-xs text-gray-500">

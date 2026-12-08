@@ -72,6 +72,69 @@ TypeScript adaptation of `texteller/utils/image.py` and `texteller/utils/latex.p
 Changes: rewritten for Node.js with sharp and ONNX Runtime; display delimiters are
 removed and `split` is converted to `aligned` for inline use.
 
+## screen2tex student
+
+Author: Wei Zhuo (Nanyang Technological University).
+Model: https://huggingface.co/wei2hu0/screen2tex-student
+Pinned revision: `7f2e73044ef2d8cc642a85ff9288bf97fd02454a`.
+Weights are downloaded separately and verified against SHA-256 hashes before use.
+
+The model weights and the other files in that repository are licensed under the
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License
+(CC BY-NC-SA 4.0). **They may not be used for commercial purposes.**
+
+    https://creativecommons.org/licenses/by-nc-sa/4.0/
+    https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+
+The license follows from the training data: CROHME (CC BY-NC-SA 3.0) and MathWriting
+(CC BY-NC-SA 4.0) permit non-commercial use with share-alike terms, and HME100K is
+released by TAL for non-commercial use.
+
+The files are not bundled with OpenMathpix and are not modified. The preprocessing,
+decoding, detokenization and output repair in `src/services/screen2tex-*.ts` are a
+TypeScript implementation of the steps the model card describes.
+
+## Pillow
+
+Source: https://github.com/python-pillow/Pillow (version 11.1.0)
+
+`src/services/pillow-resample.ts` is a TypeScript port of the 8-bit grayscale paths of
+`src/libImaging/Resample.c` (bilinear resizing), `src/libImaging/Reduce.c` and the
+RGB to L conversion in `src/libImaging/Convert.c`, which the screen2tex model needs
+reproduced exactly. Changes: rewritten for JavaScript typed arrays, single-channel
+images only.
+
+The Python Imaging Library (PIL) is
+
+    Copyright © 1997-2011 by Secret Labs AB
+    Copyright © 1995-2011 by Fredrik Lundh and contributors
+
+Pillow is the friendly PIL fork. It is
+
+    Copyright © 2010 by Jeffrey A. Clark and contributors
+
+Like PIL, Pillow is licensed under the open source MIT-CMU License:
+
+By obtaining, using, and/or copying this software and/or its associated
+documentation, you agree that you have read, understood, and will comply
+with the following terms and conditions:
+
+Permission to use, copy, modify and distribute this software and its
+documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appears in all copies, and that
+both that copyright notice and this permission notice appear in supporting
+documentation, and that the name of Secret Labs AB or the author not be
+used in advertising or publicity pertaining to distribution of the software
+without specific, written prior permission.
+
+SECRET LABS AB AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS
+SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS.
+IN NO EVENT SHALL SECRET LABS AB OR THE AUTHOR BE LIABLE FOR ANY SPECIAL,
+INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE
+OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+
 ## MathJax
 
 Source: https://github.com/mathjax/MathJax-src (package `mathjax-full` 3.2.2)
