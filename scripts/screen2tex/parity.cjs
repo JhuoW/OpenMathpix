@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+/* Compare the built worker's screen2tex output with the Python runtime's, image by image. */
+const fs = require('node:fs');
+const path = require('node:path');
+const kit = require('./kit.cjs');
+
+const USAGE = `Usage: node scripts/screen2tex/parity.cjs --kit DIRECTORY --model-dir DIRECTORY [options]
+
+  --kit DIRECTORY        the latency kit: images/ and items.jsonl with reference_output
+  --model-dir DIRECTORY  the four files of the pinned screen2tex revision
+  --worker FILE          the built worker (default: out/main/mfr-worker.js)
+  --image-key KEY        the item key that names the image, if it is not found by itself
+  --limit N              compare the first N items only
+  --output FILE          also write the comparison as JSON
+
+Each image goes through the worker as it does in the app. The LaTeX before the KaTeX repair
+is compared with reference_output, character for character. Exits with 0 when all match.`;
+
+const KINDS = [
+  { format: 'png', title: 'PNG screenshots' },
+  { format: 'jpeg', title: 'JPEG photos' },
+];
+
+function firstDifference(a, b) {
+  let index = 0;
+  while (index < a.length && index < b.length && a[index] === b[index]) index++;
+  return index;
+}
+
+async function main() {
+  const options = kit.readOptions(process.argv.slice(2), {
+    kit: 'value',
+    'model-dir': 'value',
+    worker: 'value',
+    'image-key': 'value',
+    limit: 'value',
+    output: 'value',
+  });
+  if (!options.kit || !options['model-dir'])
+    throw new kit.UsageError('--kit and --model-dir are required.');
+  const kitDir = path.resolve(options.kit);
+  const modelDir = path.resolve(options['model-dir']);
+  const workerFile = path.resolve(options.worker ?? 'out/main/mfr-worker.js');
+  const limit =
+    options.limit === undefined ? undefined : kit.wholeNumber(options.limit, 'limit', 1);
+
+  kit.verifyModel(modelDir);
+  const items = kit.readKit(kitDir, { imageKey: options['image-key'], limit });
+  const system = kit.systemInfo();
+  const count = (format) => items.filter((item) => item.format === format).length;
+  process.stdout.write(
+    [
+      'screen2tex parity: the built worker against the Python reference',
+      `  Kit:      ${kitDir} (${items.length} images: ${count('png')} PNG, ${count('jpeg')} JPEG)`,
+      `  Model:    ${modelDir} (revision ${kit.REVISION}, four files verified)`,
+      `  Worker:   ${workerFile} (SHA-256 ${kit.sha256(fs.readFileSync(workerFile)).slice(0, 16)}…)`,
+      ...kit.systemLines(system),
+      '',
+      '',
+    ].join('\n'),
+  );
+
+  const worker = kit.startWorker(workerFile, modelDir);
+  const rows = [];
+  try {
+    for (const [index, item] of items.entries()) {
+      const message = await worker.recognize(item.bytes);
+      const row = { index: index + 1, id: item.id, image: item.name, format: item.format };
+      row.reference = item.reference;
+      if (message.error) {
+        row.match = false;
+        row.error = message.error;
+      } else {
+        const { result } = message;
+        row.output = result.unrepairedLatex;
+        row.match = row.output === item.reference;
+        row.tokens = result.tokenCount;
+        row.stop = result.stopReason;
+        row.repairs = result.repairs;
+        row.repaired = result.repairs.length > 0 ? result.latex : undefined;
+      }
+      rows.push(row);
+      if (process.stdout.isTTY) {
+        const wrong = rows.filter((entry) => !entry.match).length;
+        process.stdout.write(`\r  ${rows.length} of ${items.length} compared, ${wrong} different`);
+      }
+    }
+  } finally {
+    worker.close();
+  }
+  if (process.stdout.isTTY) process.stdout.write('\r\x1b[K');
+
+  const lines = [];
+  const width = Math.max(...KINDS.map((kind) => kind.title.length), 'Total'.length) + 1;
+  const tally = (title, list) =>
+    `${`${title}:`.padEnd(width + 1)}${list.filter((row) => row.match).length} of ${list.length} match`;
+  const byKind = KINDS.map((kind) => ({
+    ...kind,
+    rows: rows.filter((row) => row.format === kind.format),
+  }));
+  for (const kind of byKind) lines.push(tally(kind.title, kind.rows));
+  lines.push(tally('Total', rows));
+  if (limit === undefined && (rows.length !== 391 || count('jpeg') !== 30)) {
+    lines.push(
+      '',
+      `Note: the kit is described as 391 images, 30 of them JPEG photos; this one has ${rows.length} and ${count('jpeg')}.`,
+    );
+  }
+
+  for (const kind of byKind) {
+    const different = kind.rows.filter((row) => !row.match);
+    lines.push('', `Mismatches among the ${kind.title}: ${different.length || 'none'}`);
+    for (const row of different) {
+      lines.push('', `  #${row.index}  ${row.id}  ${row.image}`);
+      lines.push(`    reference: ${JSON.stringify(row.reference)}`);
+      if (row.error) {
+        lines.push(`    worker:    no output; error: ${row.error}`);
+        continue;
+      }
+      lines.push(`    worker:    ${JSON.stringify(row.output)}`);
+      const at = firstDifference(row.reference, row.output);
+      lines.push(
+        `    first difference at character ${at + 1}; lengths ${row.reference.length} and ` +
+          `${row.output.length}; ${row.tokens} tokens, stopped by ${row.stop}`,
+      );
+    }
+  }
+
+  const repaired = rows.filter((row) => row.repairs?.length);
+  const cut = rows.filter((row) => row.stop && row.stop !== 'eos');
+  lines.push(
+    '',
+    'Not part of the comparison:',
+    `  outputs changed by the KaTeX repair: ${repaired.length} of ${rows.length}`,
+    `  outputs cut off by the loop guard or the token limit: ${cut.length} of ${rows.length}`,
+  );
+  process.stdout.write(`${lines.join('\n')}\n`);
+
+  if (options.output) {
+    const output = path.resolve(options.output);
+    fs.mkdirSync(path.dirname(output), { recursive: true });
+    const report = {
+      kit: kitDir,
+      revision: kit.REVISION,
+      system,
+      total: rows.length,
+      matching: rows.filter((row) => row.match).length,
+      kinds: byKind.map((kind) => ({
+        title: kind.title,
+        total: kind.rows.length,
+        matching: kind.rows.filter((row) => row.match).length,
+      })),
+      items: rows,
+    };
+    fs.writeFileSync(output, `${JSON.stringify(report, null, 2)}\n`);
+    process.stdout.write(`\nWritten to ${output}\n`);
+  }
+  process.exitCode = rows.every((row) => row.match) ? 0 : 1;
+}
+
+kit.run(main, USAGE);
