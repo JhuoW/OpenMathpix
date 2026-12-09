@@ -27,10 +27,19 @@ const named = (item: PillowCase) =>
   (item.op === 'reduce' ? ` by ${item.factor}` : '');
 
 test('the fixture holds every operation the screen2tex preprocessing uses', () => {
-  assert.equal(fixture.pillow, '11.1.0');
+  // The version the reference runtime pins. Pillow 12 changed the order of the resize passes.
+  assert.equal(fixture.pillow, '13.0.0');
   for (const op of ['resize', 'reduce', 'gray']) {
     assert.ok(fixture.cases.some((item) => item.op === op));
   }
+  // Both pass orders: the vertical pass comes first when the height shrinks by more than
+  // twice what the width does.
+  const verticalFirst = (item: PillowCase) =>
+    item.height - item.outHeight! > 0 &&
+    item.height - item.outHeight! > (item.width - item.outWidth!) * 2;
+  const resizes = fixture.cases.filter(({ op }) => op === 'resize');
+  assert.ok(resizes.filter(verticalFirst).length >= 3);
+  assert.ok(resizes.filter((item) => !verticalFirst(item)).length >= 3);
 });
 
 test('bilinear resizing matches Pillow pixel for pixel, enlarging and shrinking', () => {

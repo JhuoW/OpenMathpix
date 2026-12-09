@@ -42,7 +42,7 @@ test(
 );
 
 test(
-  'real screen2tex CPU inference rejects non-formulas and safely recovers from errors',
+  'real screen2tex CPU inference rejects blank and unreadable images and recovers from errors',
   { skip: !MODEL },
   async () => {
     const engine = await createScreen2texEngine(MODEL!);
@@ -56,9 +56,6 @@ test(
         await assert.rejects(engine.recognize(image, { timeoutMs }), /timeoutMs/);
       await assert.rejects(engine.recognize(await fixture('blank.png')), /没有可辨认/);
       await assert.rejects(engine.recognize(await fixture('invalid-image.bin')), /无法读取截图/);
-      // Code is not a formula: the output repeats itself until the loop guard stops it.
-      const code = await fixture('code-snippet.png');
-      await assert.rejects(engine.recognize(code), /没有可辨认/);
 
       const pending = engine.recognize(image);
       await assert.rejects(engine.recognize(image), /正在识别另一张/);
@@ -74,24 +71,35 @@ test(
 );
 
 test(
-  'real screen2tex returns a cut-off output with its reason when the caller asks for it',
+  'real screen2tex returns what the Python runtime returns when the caller asks for it',
   { skip: !MODEL },
   async () => {
     const engine = await createScreen2texEngine(MODEL!);
     try {
-      const looping = await engine.recognize(await fixture('code-snippet.png'), {
-        allowIncomplete: true,
-      });
-      assert.equal(looping.stopReason, 'loop');
-      assert.ok(looping.tokenCount >= 128 && looping.tokenCount % 32 === 0);
-      assert.ok(looping.unrepairedLatex.length > 0);
-
+      // The output is cut at the token limit and the repair closes what that left open.
       const short = await engine.recognize(await fixture('quadratic.png'), {
+        allowIncomplete: true,
+        maxTokens: 25,
+      });
+      assert.equal(short.stopReason, 'length');
+      assert.equal(short.tokenCount, 25);
+      assert.equal(short.unrepairedLatex, String.raw`x={\frac{-b\pm{\sqrt{b^{2}-4ac}}}{2`);
+      assert.equal(short.latex, String.raw`x={\frac{-b\pm{\sqrt{b^{2}-4ac}}}{2}}`);
+      assert.deepEqual(short.repairs, ['close_open']);
+
+      // When no repair step makes the output render, it comes back as the model wrote it.
+      const shorter = await engine.recognize(await fixture('quadratic.png'), {
         allowIncomplete: true,
         maxTokens: 5,
       });
-      assert.equal(short.stopReason, 'length');
-      assert.equal(short.tokenCount, 5);
+      assert.equal(shorter.unrepairedLatex, String.raw`x={\frac{`);
+      assert.equal(shorter.latex, shorter.unrepairedLatex);
+      assert.deepEqual(shorter.repairs, []);
+
+      // A blank image is decoded like any other; the model writes something for it.
+      const blank = await engine.recognize(await fixture('blank.png'), { allowIncomplete: true });
+      assert.equal(typeof blank.unrepairedLatex, 'string');
+      assert.equal(blank.tokenCount > 0, blank.unrepairedLatex.length > 0);
 
       // The same engine still reads the next formula.
       const next = await engine.recognize(await fixture('simple.png'));

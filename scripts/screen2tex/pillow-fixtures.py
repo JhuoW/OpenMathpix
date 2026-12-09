@@ -1,7 +1,8 @@
 """Write Pillow's own results for tests/pillow-resample.test.ts.
 
 The TypeScript port in src/services/pillow-resample.ts must reproduce Pillow bit for bit.
-Run with the Pillow version the screen2tex model was built with, then format the file:
+Run with Pillow 13.0.0, the version the screen2tex reference runtime pins (Pillow 12 changed
+the order of the two resize passes), then format the file:
 
     python scripts/screen2tex/pillow-fixtures.py
     npx prettier --write tests/fixtures/screen2tex/pillow.json
@@ -12,6 +13,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import PIL
 from PIL import Image
 
 OUTPUT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "screen2tex" / "pillow.json"
@@ -48,9 +50,14 @@ for width, height, out_width, out_height, kind in [
     (20, 20, 20, 20, "strokes"),  # unchanged: a copy
     (97, 13, 1, 1, "noise"),
     (60, 25, 113, 47, "strokes"),
+    # The height shrinks by more than twice what the width does: the vertical pass comes first.
+    (48, 120, 40, 16, "noise"),
+    (50, 64, 80, 20, "strokes"),
+    (33, 70, 33, 9, "noise"),
+    (60, 40, 50, 20, "noise"),  # exactly twice: the horizontal pass still comes first
 ]:
     source = picture(width, height, kind)
-    resized = Image.fromarray(source, "L").resize((out_width, out_height), Image.BILINEAR)
+    resized = Image.fromarray(source).resize((out_width, out_height), Image.Resampling.BILINEAR)
     cases.append(
         {
             "op": "resize",
@@ -64,7 +71,7 @@ for width, height, out_width, out_height, kind in [
     )
 for width, height, factor in [(23, 17, 2), (23, 17, 3), (24, 16, 4), (26, 11, 5), (40, 30, 7), (5, 3, 7)]:
     source = picture(width, height, "noise")
-    reduced = Image.fromarray(source, "L").reduce(factor)
+    reduced = Image.fromarray(source).reduce(factor)
     cases.append(
         {
             "op": "reduce",
@@ -84,7 +91,7 @@ cases.append(
         "width": 24,
         "height": 16,
         "input": encode(rgb.tobytes()),
-        "output": encode(Image.fromarray(rgb, "RGB").convert("L").tobytes()),
+        "output": encode(Image.fromarray(rgb).convert("L").tobytes()),
     }
 )
 values = [0.5, 1.5, 2.5, 3.5, 12.5, 62.5, 311.5, 312.5, 0.49999999999999994, 2.5000000000000004]
@@ -92,9 +99,9 @@ values += [float(v) for v in rng.integers(1, 4000, 12) * 0.125]
 OUTPUT.parent.mkdir(parents=True, exist_ok=True)
 OUTPUT.write_text(
     json.dumps(
-        {"pillow": Image.__version__, "cases": cases, "round": [[v, round(v)] for v in values]}
+        {"pillow": PIL.__version__, "cases": cases, "round": [[v, round(v)] for v in values]}
     )
     + "\n",
     encoding="utf-8",
 )
-print(f"{len(cases)} cases from Pillow {Image.__version__} -> {OUTPUT}")
+print(f"{len(cases)} cases from Pillow {PIL.__version__} -> {OUTPUT}")

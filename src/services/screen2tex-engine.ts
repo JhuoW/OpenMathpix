@@ -3,9 +3,11 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import * as ort from 'onnxruntime-node';
 import type { MfrEngine, MfrRecognitionOptions, MfrRecognitionResult } from './mfr-engine';
-import { decodeScreen2tex, type Screen2texDecoded } from './screen2tex-decode';
+import { decodeScreen2tex } from './screen2tex-decode';
+import { checkScreen2texGuard } from './screen2tex-guard';
 import {
   decodeScreen2texImage,
+  isFlat,
   SCREEN2TEX_PREPROCESS,
   screen2texInput,
 } from './screen2tex-preprocess';
@@ -13,8 +15,9 @@ import { repairScreen2texLatex, type Screen2texRepair } from './screen2tex-repai
 import { createScreen2texTokenizer, type Screen2texTokenizer } from './screen2tex-tokenizer';
 
 // The screen2tex student (wei2hu0/screen2tex-student, CC BY-NC-SA 4.0) on the CPU: a port of
-// the Python runtime described on its model card. Preprocessing, decoding, detokenization and
-// the KaTeX repair each live in the screen2tex-* module named after that step.
+// its Python runtime (OnnxStudent in s2t/runtime/student_onnx.py, with multi-token decoding
+// and the loop guard), followed by the KaTeX check and repair. Preprocessing, decoding, the
+// guard, detokenization and the repair each live in the screen2tex-* module named after it.
 const ENCODER_FILE = 'encoder.int8.onnx';
 const DECODER_FILE = 'decoder_mtp.int8.onnx';
 const CONFIG_FILE = 'student_onnx.json';
@@ -26,18 +29,22 @@ const NO_FORMULA = '截图中没有可辨认的公式，请重新框选公式区
 
 export interface Screen2texRecognitionOptions extends MfrRecognitionOptions {
   /**
-   * Return an output that is empty or was cut off by the loop guard or the token limit, as the
-   * Python runtime does. The app leaves this off and reports those as the other engines do.
+   * Return what the Python runtime returns for every image: also an output that is empty or
+   * was cut by the loop guard or the token limit, and whatever a blank image decodes into. The
+   * app leaves this off and reports those as the other engines do.
    */
   allowIncomplete?: boolean;
 }
 
 export interface Screen2texRecognitionResult extends MfrRecognitionResult {
-  /** The model's output before the KaTeX repair; `latex` is the repaired formula. */
+  /** The Python runtime's output, before the KaTeX repair; `latex` is the repaired formula. */
   unrepairedLatex: string;
   repairs: Screen2texRepair[];
-  /** `loop` and `length` mark an output that was cut off and is probably incomplete. */
-  stopReason: Screen2texDecoded['stop'];
+  /**
+   * `loop` (the guard cut the output where it began to repeat) and `length` (the token limit)
+   * mark an output that is probably incomplete.
+   */
+  stopReason: 'eos' | 'loop' | 'length';
   decoderRuns: number;
 }
 
@@ -161,7 +168,9 @@ export async function createScreen2texEngine(modelDir: string): Promise<Screen2t
         throw new Error('本地公式识别超时，请缩小截图范围或减少公式长度后重试。');
       }
     };
-    const input = screen2texInput(await decodeScreen2texImage(image));
+    const gray = await decodeScreen2texImage(image);
+    if (!options.allowIncomplete && isFlat(gray)) throw new Error(NO_FORMULA);
+    const input = screen2texInput(gray);
     const pixels = new ort.Tensor('float32', input.data, [1, 1, input.height, input.width]);
     let encoded: ort.InferenceSession.ReturnType | undefined;
     try {
@@ -185,13 +194,19 @@ export async function createScreen2texEngine(modelDir: string): Promise<Screen2t
         { run: (feeds) => decoderSession.run(feeds) as Promise<Record<string, ort.Tensor>> },
         cross,
         shape,
-        { maxTokens: limit, isSpacing: tokenizer.isSpacing, checkTimeout },
+        {
+          maxTokens: limit,
+          guard: (tokens) => checkScreen2texGuard(tokenizer.decode(tokens)),
+          checkTimeout,
+        },
       );
-      const unrepairedLatex = tokenizer.decode(decoded.tokens);
+      // A tripped guard gives the text cut where the loop started, not the decoded tokens.
+      const unrepairedLatex = decoded.guard?.text ?? tokenizer.decode(decoded.tokens);
+      const stopReason = decoded.finished ? 'eos' : decoded.guard ? 'loop' : 'length';
       if (!options.allowIncomplete) {
         // A loop is what text, code and interface screenshots decode into.
-        if (decoded.stop === 'loop') throw new Error(NO_FORMULA);
-        if (decoded.stop === 'length') {
+        if (stopReason === 'loop') throw new Error(NO_FORMULA);
+        if (stopReason === 'length') {
           throw new Error(`公式输出超过 ${limit} 个 token，结果可能不完整，请分别框选较短的公式。`);
         }
         if (!unrepairedLatex.trim()) {
@@ -199,15 +214,23 @@ export async function createScreen2texEngine(modelDir: string): Promise<Screen2t
         }
       }
       const repaired = repairScreen2texLatex(unrepairedLatex);
+      const { logProbabilities } = decoded;
+      let sum = 0;
+      let lowest = 0;
+      for (const value of logProbabilities) {
+        sum += value;
+        if (value < lowest) lowest = value;
+      }
       return {
-        latex: repaired.latex.trim(),
+        // Not trimmed: a control space at the end ("\ ") would lose its space.
+        latex: repaired.latex,
         unrepairedLatex,
         repairs: repaired.repairs,
-        stopReason: decoded.stop,
+        stopReason,
         decoderRuns: decoded.decoderRuns,
         tokenCount: decoded.tokens.length,
-        confidence: Math.exp(decoded.logProbability / decoded.scored),
-        lowestTokenProbability: decoded.lowestProbability,
+        confidence: Math.exp(sum / logProbabilities.length),
+        lowestTokenProbability: Math.exp(lowest),
         elapsedMs: performance.now() - started,
       };
     } finally {

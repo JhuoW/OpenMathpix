@@ -1,11 +1,9 @@
 import sharp from 'sharp';
 import { pythonRound, reduce, resizeBilinear, rgbToGray, type GrayImage } from './pillow-resample';
 
-// Image preprocessing of the screen2tex student, the counterpart of s2t/student/preprocess.py:
-// grayscale, crop to the ink, scale to a fixed area, pad to the model's stride. The numbers come
-// from student_onnx.json and the steps from the model card. Where the card leaves a detail
-// open, the choice made here is marked "UNVERIFIED": it has not been compared with the Python
-// reference and is the first place to look when an output differs.
+// Image preprocessing of the screen2tex student, a port of s2t/student/preprocess.py: grayscale,
+// crop to the ink, scale to the pixel budget, pad to the model's stride. Each function follows
+// its Python counterpart operation by operation, because one differing pixel can change a token.
 
 /** The `preprocess` block of student_onnx.json; the engine refuses a model that disagrees. */
 export const SCREEN2TEX_PREPROCESS = {
@@ -19,12 +17,10 @@ export const SCREEN2TEX_PREPROCESS = {
   crop_margin: 0.1,
 } as const;
 
-const BLOCK = 4;
-const BLOCK_MEAN_DIFFERENCE = 16;
-const PIXEL_DIFFERENCE = 48;
-const MARGIN_PIXELS = 2;
-const SEARCH_PIXELS = 1_000_000;
-const NO_FORMULA = '截图中没有可辨认的公式，请重新框选公式区域。';
+const INK_BLOCK = 4; // ink is found on 4×4 blocks: faint specks and pixel noise don't count
+const INK_MEAN = 16; // a block is ink if its mean differs from the background by more than this
+const INK_PEAK = 48; // or any of its pixels by more than this
+const INK_MAX_PIXELS = 1_000_000; // larger images (photos) are searched on a reduced copy
 
 export interface Box {
   left: number;
@@ -36,9 +32,9 @@ export interface Box {
 }
 
 /**
- * The median border pixel: the middle of the top and bottom rows and the left and right columns.
- * UNVERIFIED: the corners count in both a row and a column, an even count takes the mean of the
- * two middle values as numpy.median does, and a half is dropped.
+ * The background: `int(np.median(...))` of the top and bottom rows and the left and right
+ * columns. The corners count in both a row and a column, and the mean of the two middle values
+ * loses its half.
  */
 export function borderMedian(image: GrayImage): number {
   const { data, width, height } = image;
@@ -64,85 +60,71 @@ export function borderMedian(image: GrayImage): number {
 }
 
 /**
- * The box of 4×4 blocks that hold ink, widened by 10% of its shorter side plus 2 px and clipped
- * to the image. A block is ink if its mean differs from the background by more than 16, or any
- * of its pixels by more than 48. Returns undefined when no block is ink.
- * UNVERIFIED: blocks cut off by the right and bottom edges count with the pixels they have, and
- * the margin is truncated to whole pixels.
+ * `ink_box`: the box of the ink, plus `margin` times its smaller side and 2 px, clipped to the
+ * image; the whole image when nothing differs from the background. Ink is found on 4×4 blocks:
+ * a block is ink if it differs from the background by more than 16 on average or by more than
+ * 48 in one pixel. An image over 1 MP is searched on a copy reduced as `Image.reduce` does,
+ * and the background is the border median of that copy.
  */
-export function inkBox(image: GrayImage, background: number): Box | undefined {
-  const { data, width, height } = image;
-  let left = Infinity;
-  let top = Infinity;
-  let right = -1;
-  let bottom = -1;
-  for (let blockTop = 0; blockTop < height; blockTop += BLOCK) {
-    const blockBottom = Math.min(height, blockTop + BLOCK);
-    for (let blockLeft = 0; blockLeft < width; blockLeft += BLOCK) {
-      const blockRight = Math.min(width, blockLeft + BLOCK);
+export function inkBox(image: GrayImage, margin: number = SCREEN2TEX_PREPROCESS.crop_margin): Box {
+  const factor = Math.max(1, Math.ceil(Math.sqrt((image.width * image.height) / INK_MAX_PIXELS)));
+  const searched = factor > 1 ? reduce(image, factor) : image;
+  const { data, width, height } = searched;
+  const background = borderMedian(searched);
+  let firstColumn = Infinity;
+  let lastColumn = -1;
+  let firstRow = Infinity;
+  let lastRow = -1;
+  for (let top = 0, row = 0; top < height; top += INK_BLOCK, row++) {
+    const bottom = Math.min(height, top + INK_BLOCK);
+    for (let left = 0, column = 0; left < width; left += INK_BLOCK, column++) {
+      const right = Math.min(width, left + INK_BLOCK);
       let sum = 0;
-      let ink = false;
-      for (let y = blockTop; y < blockBottom && !ink; y++) {
-        for (let x = blockLeft; x < blockRight; x++) {
-          const value = data[y * width + x];
-          sum += value;
-          if (Math.abs(value - background) > PIXEL_DIFFERENCE) {
-            ink = true;
-            break;
-          }
+      let peak = 0;
+      for (let y = top; y < bottom; y++) {
+        for (let x = left; x < right; x++) {
+          const difference = Math.abs(data[y * width + x] - background);
+          sum += difference;
+          if (difference > peak) peak = difference;
         }
       }
-      const pixels = (blockBottom - blockTop) * (blockRight - blockLeft);
-      if (!ink && Math.abs(sum - background * pixels) <= BLOCK_MEAN_DIFFERENCE * pixels) continue;
-      if (blockLeft < left) left = blockLeft;
-      if (blockTop < top) top = blockTop;
-      if (blockRight > right) right = blockRight;
-      if (blockBottom > bottom) bottom = blockBottom;
+      // Python pads the image to whole blocks with the background, so a block cut off by the
+      // right or bottom edge still divides its sum by all 16 pixels.
+      if (sum <= INK_MEAN * INK_BLOCK * INK_BLOCK && peak <= INK_PEAK) continue;
+      if (column < firstColumn) firstColumn = column;
+      if (column > lastColumn) lastColumn = column;
+      if (row < firstRow) firstRow = row;
+      if (row > lastRow) lastRow = row;
     }
   }
-  if (right < 0) return undefined;
-  const margin =
-    Math.floor(SCREEN2TEX_PREPROCESS.crop_margin * Math.min(right - left, bottom - top)) +
-    MARGIN_PIXELS;
+  if (lastRow < 0) return { left: 0, top: 0, right: image.width, bottom: image.height };
+  // Block positions in pixels of the full image; the last block may reach past its edge, and
+  // the margin is taken from that unclipped box.
+  const scale = INK_BLOCK * factor;
+  const left = firstColumn * scale;
+  const right = (lastColumn + 1) * scale;
+  const top = firstRow * scale;
+  const bottom = (lastRow + 1) * scale;
+  const pad = pythonRound(margin * Math.min(right - left, bottom - top)) + 2;
   return {
-    left: Math.max(0, left - margin),
-    top: Math.max(0, top - margin),
-    right: Math.min(width, right + margin),
-    bottom: Math.min(height, bottom + margin),
+    left: Math.max(0, left - pad),
+    top: Math.max(0, top - pad),
+    right: Math.min(image.width, right + pad),
+    bottom: Math.min(image.height, bottom + pad),
   };
 }
 
 /**
- * Where to crop. An image over 1 MP is searched on a copy reduced with Pillow's box filter and
- * the box is scaled back. An image without ink is kept whole.
- * UNVERIFIED: the reduction factor is the smallest that brings the copy to 1 MP or less, the
- * margin is added on the reduced copy, and the background comes from the full image.
- */
-export function cropBox(image: GrayImage, background: number): Box {
-  const whole = { left: 0, top: 0, right: image.width, bottom: image.height };
-  const pixels = image.width * image.height;
-  if (pixels <= SEARCH_PIXELS) return inkBox(image, background) ?? whole;
-  const factor = Math.ceil(Math.sqrt(pixels / SEARCH_PIXELS));
-  const box = inkBox(reduce(image, factor), background);
-  if (!box) return whole;
-  return {
-    left: box.left * factor,
-    top: box.top * factor,
-    right: Math.min(image.width, box.right * factor),
-    bottom: Math.min(image.height, box.bottom * factor),
-  };
-}
-
-/**
- * The size the cropped image is resized to: scale to an area of 80,000 px, at most 3×, then
- * raise the scale so the height reaches 32 px and lower it so the width stays within 1,600 px.
- * Both sides are rounded as Python's round() does, halves to the even neighbour.
+ * `target_size`: scale to an area of 80,000 px, at most 3×; then a height of at least 32 px and
+ * a width of at most 1,600 px. Both sides are rounded as Python's round() does, halves to the
+ * even neighbour. The published model has no `max_area`, so that branch of the Python function
+ * is never taken.
  */
 export function screen2texTargetSize(width: number, height: number): [number, number] {
   const { area, max_upscale, min_height, max_width } = SCREEN2TEX_PREPROCESS;
   let scale = Math.min(Math.sqrt(area / (width * height)), max_upscale);
-  scale = Math.max(scale, min_height / height);
-  scale = Math.min(scale, max_width / width);
+  if (height * scale < min_height) scale = min_height / height;
+  if (width * scale > max_width) scale = max_width / width;
   return [Math.max(1, pythonRound(width * scale)), Math.max(1, pythonRound(height * scale))];
 }
 
@@ -165,31 +147,39 @@ export interface Screen2texInput {
   height: number;
 }
 
+// numpy computes `a.astype(np.float32) / 127.5 - 1.0` in single precision, rounding after the
+// division and again after the subtraction.
+const SCALED = Float32Array.from({ length: 256 }, (_, value) =>
+  Math.fround(Math.fround(value / 127.5) - 1),
+);
+
 /**
- * Crop to the ink, resize with Pillow's bilinear filter, pad on the right and bottom to
- * multiples of 16 with the background, and scale pixels to p / 127.5 − 1.
+ * `prepare` and `OnnxStudent.pixels`: crop to the ink, resize with Pillow's bilinear filter,
+ * pad on the right and bottom to multiples of 16 with the background of the resized image, and
+ * scale pixels to p / 127.5 − 1.
  */
 export function screen2texInput(image: GrayImage): Screen2texInput {
-  const background = borderMedian(image);
-  const cropped = crop(image, cropBox(image, background));
+  const cropped = crop(image, inkBox(image));
   const [targetWidth, targetHeight] = screen2texTargetSize(cropped.width, cropped.height);
   const resized = resizeBilinear(cropped, targetWidth, targetHeight);
+  const background = borderMedian(resized);
   const { stride } = SCREEN2TEX_PREPROCESS;
   const width = Math.ceil(targetWidth / stride) * stride;
   const height = Math.ceil(targetHeight / stride) * stride;
-  const scaled = Float32Array.from({ length: 256 }, (_, value) => value / 127.5 - 1);
-  const data = new Float32Array(width * height).fill(scaled[background]);
+  const data = new Float32Array(width * height).fill(SCALED[background]);
   for (let y = 0; y < targetHeight; y++) {
     for (let x = 0; x < targetWidth; x++) {
-      data[y * width + x] = scaled[resized.data[y * targetWidth + x]];
+      data[y * width + x] = SCALED[resized.data[y * targetWidth + x]];
     }
   }
   return { data, width, height };
 }
 
 /**
- * Decode a screenshot to Pillow's "L" image: apply the EXIF orientation, flatten transparency
- * onto white, and ignore any embedded colour profile, as Pillow does.
+ * Decode a screenshot to Pillow's "L" image. Colour images go through raw RGB and Pillow's
+ * luma formula; an embedded colour profile is ignored, as Pillow ignores it. Two steps go
+ * beyond the reference's `Image.open(...).convert("L")`, for what users snip and drop: the
+ * EXIF orientation is applied, and transparency is flattened onto white.
  */
 export async function decodeScreen2texImage(image: Buffer): Promise<GrayImage> {
   if (!Buffer.isBuffer(image) || image.length === 0) {
@@ -198,7 +188,6 @@ export async function decodeScreen2texImage(image: Buffer): Promise<GrayImage> {
   if (image.length > 25 * 1024 * 1024) {
     throw new Error('截图文件超过 25 MB，请缩小框选范围。');
   }
-  let gray: GrayImage;
   try {
     const { data, info } = await sharp(image, {
       limitInputPixels: 40_000_000,
@@ -214,18 +203,20 @@ export async function decodeScreen2texImage(image: Buffer): Promise<GrayImage> {
     if (info.channels !== 3 || data.length !== info.width * info.height * 3) {
       throw new Error('Unexpected channels');
     }
-    gray = rgbToGray(data, info.width, info.height);
+    return rgbToGray(data, info.width, info.height);
   } catch {
     throw new Error('无法读取截图，请使用有效的 PNG/JPEG 图片并缩小框选范围。');
   }
+}
+
+/** True for an image of one flat tone: nothing to read, and the model would invent a formula. */
+export function isFlat(image: GrayImage): boolean {
   let minimum = 255;
   let maximum = 0;
-  for (let index = 0; index < gray.data.length; index++) {
-    const value = gray.data[index];
+  for (let index = 0; index < image.data.length; index++) {
+    const value = image.data[index];
     if (value < minimum) minimum = value;
     if (value > maximum) maximum = value;
   }
-  // A flat image holds nothing to read; the model would only invent a formula.
-  if (maximum - minimum < 4) throw new Error(NO_FORMULA);
-  return gray;
+  return maximum - minimum < 4;
 }

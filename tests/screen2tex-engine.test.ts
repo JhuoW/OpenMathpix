@@ -3,12 +3,14 @@ import { test } from 'node:test';
 import * as ort from 'onnxruntime-node';
 import sharp from 'sharp';
 import type { GrayImage } from '../src/services/pillow-resample';
+import { decodeScreen2tex, type Screen2texDecoderSession } from '../src/services/screen2tex-decode';
 import {
-  decodeScreen2tex,
-  isLooping,
-  loopGuardDue,
-  type Screen2texDecoderSession,
-} from '../src/services/screen2tex-decode';
+  checkScreen2texGuard,
+  latexTokens,
+  repeatAtEnd,
+  spacingRunAtEnd,
+  type Screen2texGuardTrip,
+} from '../src/services/screen2tex-guard';
 import {
   SCREEN2TEX_DOWNLOAD_PAGE,
   SCREEN2TEX_FILES,
@@ -17,18 +19,19 @@ import {
 } from '../src/services/screen2tex-model';
 import {
   borderMedian,
-  cropBox,
   decodeScreen2texImage,
   inkBox,
+  isFlat,
   screen2texInput,
   screen2texTargetSize,
 } from '../src/services/screen2tex-preprocess';
 import {
-  balanceGroups,
+  balanceLeftRight,
+  closeOpen,
   rendersInKatex,
   repairScreen2texLatex,
-  replaceSplit,
-  replaceTextAccents,
+  splitToAligned,
+  textAccents,
 } from '../src/services/screen2tex-repair';
 import { createScreen2texTokenizer } from '../src/services/screen2tex-tokenizer';
 
@@ -92,6 +95,13 @@ function paint(
   return image;
 }
 
+const box = (left: number, top: number, right: number, bottom: number) => ({
+  left,
+  top,
+  right,
+  bottom,
+});
+
 test('the background is the median of the border, whatever the inside holds', () => {
   assert.equal(borderMedian(page(4, 3, 200)), 200);
   assert.equal(borderMedian(paint(page(9, 9, 30), 1, 1, 8, 8, 220)), 30);
@@ -105,66 +115,62 @@ test('the background is the median of the border, whatever the inside holds', ()
 
 test('the ink box covers the 4×4 blocks with ink, plus 10% of its shorter side and 2 px', () => {
   // Ink in columns 13..18 and rows 9..11 lies in blocks spanning x 12..19, y 8..11.
-  // The box is 8×4, so the margin is floor(0.4) + 2 = 2.
-  assert.deepEqual(inkBox(paint(page(40, 24), 13, 9, 19, 12, 0), 255), {
-    left: 10,
-    top: 6,
-    right: 22,
-    bottom: 14,
-  });
-  // A 60×40 box gets floor(4.0) + 2 = 6.
-  assert.deepEqual(inkBox(paint(page(200, 120), 40, 40, 100, 80, 30), 255), {
-    left: 34,
-    top: 34,
-    right: 106,
-    bottom: 86,
-  });
+  // The box is 8×4, so the margin is round(0.4) + 2 = 2.
+  assert.deepEqual(inkBox(paint(page(40, 24), 13, 9, 19, 12, 0)), box(10, 6, 22, 14));
+  // A 60×40 box gets round(4.0) + 2 = 6.
+  assert.deepEqual(inkBox(paint(page(200, 120), 40, 40, 100, 80, 30)), box(34, 34, 106, 86));
   // Light ink on a dark page is found the same way.
-  assert.deepEqual(inkBox(paint(page(40, 24, 20), 13, 9, 19, 12, 240), 20), {
-    left: 10,
-    top: 6,
-    right: 22,
-    bottom: 14,
-  });
+  assert.deepEqual(inkBox(paint(page(40, 24, 20), 13, 9, 19, 12, 240)), box(10, 6, 22, 14));
+  // An image without ink is kept whole.
+  assert.deepEqual(inkBox(page(30, 20)), box(0, 0, 30, 20));
 });
 
-test('a block is ink when its mean differs by more than 16 or one pixel by more than 48', () => {
+test('the margin of the ink box is rounded as Python rounds, halves to the even neighbour', () => {
+  // An 8×8 box: round(0.8) + 2 = 3, where truncating would give 2.
+  assert.deepEqual(inkBox(paint(page(40, 40), 16, 16, 24, 24, 0)), box(13, 13, 27, 27));
+  // A 28×28 box: round(2.8) + 2 = 5.
+  assert.deepEqual(inkBox(paint(page(60, 60), 16, 16, 44, 44, 0)), box(11, 11, 49, 49));
+  // With a margin of 1/8 the shorter sides 4, 12 and 20 give 0.5, 1.5 and 2.5: 0, 2 and 2.
+  assert.deepEqual(inkBox(paint(page(60, 60), 20, 20, 24, 24, 0), 0.125), box(18, 18, 26, 26));
+  assert.deepEqual(inkBox(paint(page(60, 60), 20, 20, 32, 32, 0), 0.125), box(16, 16, 36, 36));
+  assert.deepEqual(inkBox(paint(page(60, 60), 20, 20, 40, 40, 0), 0.125), box(16, 16, 44, 44));
+});
+
+test('a block is ink when it differs by more than 16 on average or by more than 48 in one pixel', () => {
+  const whole = box(0, 0, 16, 16);
+  const found = box(2, 2, 10, 10);
   const block = (value: number) => paint(page(16, 16, 200), 4, 4, 8, 8, value);
-  assert.equal(inkBox(block(184), 200), undefined, 'a mean 16 away is still background');
-  assert.deepEqual(inkBox(block(183), 200), { left: 2, top: 2, right: 10, bottom: 10 });
-  assert.deepEqual(inkBox(block(217), 200), { left: 2, top: 2, right: 10, bottom: 10 });
+  assert.deepEqual(inkBox(block(184)), whole, 'a mean 16 away is still background');
+  assert.deepEqual(inkBox(block(183)), found);
+  assert.deepEqual(inkBox(block(217)), found);
   const pixel = (value: number) => paint(page(16, 16, 200), 5, 6, 6, 7, value);
-  assert.equal(inkBox(pixel(152), 200), undefined, 'one pixel 48 away is still background');
-  assert.deepEqual(inkBox(pixel(151), 200), { left: 2, top: 2, right: 10, bottom: 10 });
-  assert.deepEqual(inkBox(pixel(249), 200), { left: 2, top: 2, right: 10, bottom: 10 });
-  assert.equal(inkBox(page(16, 16, 200), 200), undefined);
+  assert.deepEqual(inkBox(pixel(152)), whole, 'one pixel 48 away is still background');
+  assert.deepEqual(inkBox(pixel(151)), found);
+  assert.deepEqual(inkBox(pixel(249)), found);
+  // The differences count without their sign: half a block 32 lighter and half 32 darker.
+  const mixed = paint(paint(page(16, 16, 128), 4, 4, 8, 6, 160), 4, 6, 8, 8, 96);
+  assert.deepEqual(inkBox(mixed), found);
 });
 
-test('the ink box is clipped to the image and counts blocks cut off by its edges', () => {
-  // 20×10: the last block row has two pixel rows. Ink in the bottom-right corner.
-  assert.deepEqual(inkBox(paint(page(20, 10), 17, 8, 20, 10, 0), 255), {
-    left: 14,
-    top: 6,
-    right: 20,
-    bottom: 10,
-  });
-  assert.deepEqual(inkBox(paint(page(3, 3), 0, 0, 1, 1, 0), 255), {
-    left: 0,
-    top: 0,
-    right: 3,
-    bottom: 3,
-  });
+test('the ink box is clipped to the image, and a block cut off by an edge counts as a whole one', () => {
+  // 20×10: the last block row has two pixel rows. Ink in the bottom-right corner; its block
+  // reaches to y 12, and the margin of 2 is clipped.
+  assert.deepEqual(inkBox(paint(page(20, 10), 17, 8, 20, 10, 0)), box(14, 6, 20, 10));
+  assert.deepEqual(inkBox(paint(page(3, 3), 0, 0, 1, 1, 0)), box(0, 0, 3, 3));
+  // The eight pixels of a cut-off block are 20 away: 160 in all, a mean of 10 over 16 pixels.
+  assert.deepEqual(inkBox(paint(page(20, 10, 200), 16, 8, 20, 10, 180)), box(0, 0, 20, 10));
+  // 40 away is 320 in all, a mean of 20.
+  assert.deepEqual(inkBox(paint(page(20, 10, 200), 16, 8, 20, 10, 160)), box(14, 6, 20, 10));
 });
 
-test('images over 1 MP are searched on a reduced copy and an image without ink is kept whole', () => {
-  assert.deepEqual(cropBox(page(30, 20), 255), { left: 0, top: 0, right: 30, bottom: 20 });
-  // 1.2 MP is reduced by 2: the ink becomes x 200..219, y 150..159 there, in blocks
-  // x 200..219, y 148..159. That 20×12 box gets a margin of 3, then everything doubles.
+test('an image over 1 MP is searched on a reduced copy, with the margin in full-size pixels', () => {
+  // 1.2 MP is reduced by 2: the ink is x 200..219, y 150..159 there, in blocks that are
+  // x 400..439, y 296..319 at full size. That 40×24 box gets round(2.4) + 2 = 4.
   const large = paint(page(1200, 1000), 400, 300, 440, 320, 0);
-  assert.deepEqual(cropBox(large, 255), { left: 394, top: 290, right: 446, bottom: 326 });
+  assert.deepEqual(inkBox(large), box(396, 292, 444, 324));
   // Exactly 1 MP is searched at full size: blocks x 400..439, y 300..319, margin 4.
   const exact = paint(page(1000, 1000), 400, 300, 440, 320, 0);
-  assert.deepEqual(cropBox(exact, 255), { left: 396, top: 296, right: 444, bottom: 324 });
+  assert.deepEqual(inkBox(exact), box(396, 296, 444, 324));
 });
 
 test('the target size scales to 80,000 px, at most 3×, at least 32 px high, at most 1,600 px wide', () => {
@@ -183,8 +189,11 @@ test('the target size rounds halves to the even neighbour, as Python does', () =
   assert.deepEqual(screen2texTargetSize(625, 512), [312, 256]);
   // The width limit gives 1600 / 8192 = 25/128 and 64 × 25/128 = 12.5.
   assert.deepEqual(screen2texTargetSize(8192, 64), [1600, 12]);
+  // 1600 / 6400 = 1/4: heights 6 and 10 give 1.5 and 2.5, both 2.
+  assert.deepEqual(screen2texTargetSize(6400, 6), [1600, 2]);
+  assert.deepEqual(screen2texTargetSize(6400, 10), [1600, 2]);
   // 0.5 rounds to 0, which the one pixel minimum lifts.
-  assert.deepEqual(screen2texTargetSize(8192, 4), [1600, 1]);
+  assert.deepEqual(screen2texTargetSize(6400, 2), [1600, 1]);
 });
 
 test('the input is cropped, resized, padded to multiples of 16 with the background and scaled to ±1', () => {
@@ -204,9 +213,21 @@ test('the input is cropped, resized, padded to multiples of 16 with the backgrou
   assert.equal(dark.data[431], -1, 'a dark page is padded with its own background');
   assert.equal(dark.data[96 * 432 + 210], 1);
 
-  // Gray 100 scales to 100 / 127.5 − 1 in single precision.
+  // Gray 100 is 100 / 127.5 − 1, each operation rounded to single precision as numpy does.
   const gray = screen2texInput(paint(page(64, 64, 100), 20, 20, 40, 40, 0));
-  assert.equal(gray.data[0], Math.fround(100 / 127.5 - 1));
+  assert.deepEqual([gray.width, gray.height], [96, 96]);
+  assert.equal(gray.data[0], Math.fround(Math.fround(100 / 127.5) - 1));
+});
+
+test('the padding is the background of the resized crop, not of the whole image', () => {
+  // A black band across the top of a white page. The crop is the band and 6 px of margin
+  // below it, 200×46, so most of its border is black. It is resized to 590×136.
+  const input = screen2texInput(paint(page(200, 120), 0, 0, 200, 40, 0));
+  assert.deepEqual([input.width, input.height], [592, 144]);
+  assert.equal(input.data[0], -1, 'the band');
+  assert.equal(input.data[135 * 592 + 10], 1, 'the white margin in the last image row');
+  assert.equal(input.data[140 * 592 + 10], -1, 'the padding below it is black');
+  assert.equal(input.data[130 * 592 + 591], -1, 'and so is the padding beside it');
 });
 
 test('screenshots decode to grayscale with EXIF rotation applied and transparency on white', async () => {
@@ -226,6 +247,7 @@ test('screenshots decode to grayscale with EXIF rotation applied and transparenc
   assert.deepEqual([image.width, image.height], [40, 20]);
   assert.equal(image.data[0], 255, 'transparent pixels become white, not black');
   assert.equal(image.data[6 * 40 + 10], 126, 'Pillow turns RGB (0, 207, 35) into 126');
+  assert.equal(isFlat(image), false);
 
   const rotated = await sharp({
     create: { width: 40, height: 20, channels: 3, background: '#ffffff' },
@@ -243,12 +265,14 @@ test('screenshots decode to grayscale with EXIF rotation applied and transparenc
   const upright = await decodeScreen2texImage(rotated);
   assert.deepEqual([upright.width, upright.height], [20, 40]);
 
-  const flat = await sharp({
+  const blank = await sharp({
     create: { width: 30, height: 30, channels: 3, background: '#f0f0f0' },
   })
     .png()
     .toBuffer();
-  await assert.rejects(decodeScreen2texImage(flat), /没有可辨认的公式/);
+  assert.equal(isFlat(await decodeScreen2texImage(blank)), true);
+  assert.equal(isFlat(paint(page(8, 8, 100), 2, 2, 3, 3, 103)), true, 'noise of three levels');
+  assert.equal(isFlat(paint(page(8, 8, 100), 2, 2, 3, 3, 104)), false);
   await assert.rejects(decodeScreen2texImage(Buffer.alloc(0)), /截图为空/);
   await assert.rejects(decodeScreen2texImage(Buffer.from('not an image')), /无法读取截图/);
   await assert.rejects(decodeScreen2texImage(Buffer.alloc(25 * 1024 * 1024 + 1)), /超过 25 MB/);
@@ -304,20 +328,27 @@ test('detokenization joins tokens and separates a control word from a following 
   assert.equal(text('\\,', 'x'), String.raw`\,x`, 'a control symbol ends by itself');
   assert.equal(text('\\\\', 'x'), String.raw`\\x`);
   assert.equal(text('\\{', 'a'), String.raw`\{a`);
+  assert.equal(text('\\ ', 'a'), String.raw`\ a`);
   assert.equal(
     text('\\begin{array}', '{', 'c', '}', 'a', '\\end{array}'),
     String.raw`\begin{array}{c}a\end{array}`,
   );
   assert.equal(text('a', '<sp>', '<sp>', 'b'), 'a  b');
+  assert.equal(text('a', '\\ '), 'a\\ ', 'a control space at the end keeps its space');
 });
 
-test('byte tokens are decoded together as UTF-8 and special tokens add nothing', () => {
+test('byte tokens are decoded together as UTF-8, and only <pad> and <bos> add nothing', () => {
   const text = (...tokens: string[]) => tokenizer.decode(ids(...tokens));
   assert.equal(text('\\text', '{', '<0xC3>', '<0xA9>', '}'), String.raw`\text{é}`);
   assert.equal(text('<0xE4>', '<0xB8>', '<0xAD>', '<0xE6>', '<0x96>', '<0x87>'), '中文');
+  assert.equal(text('<0xF0>', '<0x9D>', '<0x94>', '<0xB8>'), '𝔸');
   assert.equal(text('\\alpha', '<0xC3>', '<0xA9>', 'x'), String.raw`\alphaéx`);
-  assert.equal(text('a', '<0xC3>', 'b'), 'a�b', 'an incomplete character is replaced');
-  assert.equal(text('<bos>', 'a', '<pad>', '<unk>', 'b', '<eos>'), 'ab');
+  assert.equal(text('a', '<0xC3>', 'b'), 'a\ufffdb', 'an incomplete character is replaced');
+  assert.equal(text('a', '<0xC3>'), 'a\ufffd', 'also at the end');
+  assert.equal(text('<0xEF>', '<0xBB>', '<0xBF>', 'a'), '\ufeffa', 'a byte order mark is kept');
+  assert.equal(text('<bos>', 'a', '<pad>', 'b'), 'ab');
+  assert.equal(text('a', '<unk>', 'b'), 'a<unk>b', 'an unknown token is written as it is');
+  assert.equal(text('a', '<eos>', 'b', '<eos>'), 'a', 'the output ends at the first <eos>');
   assert.equal(text('\\alpha', '<pad>', 'x'), String.raw`\alpha x`);
   assert.equal(text('\\alpha', 'Ḍ'), String.raw`\alphaḌ`, 'only ASCII letters extend a name');
   assert.equal(text(), '');
@@ -326,13 +357,7 @@ test('byte tokens are decoded together as UTF-8 and special tokens add nothing',
   assert.throws(() => tokenizer.decode([1.5]), RangeError);
 });
 
-test('spacing commands are recognized for the loop guard, and a bad vocabulary is refused', () => {
-  for (const token of ['\\,', '\\ ', '\\quad', '~']) {
-    assert.equal(tokenizer.isSpacing(ids(token)[0]), true, token);
-  }
-  for (const token of ['<sp>', 'a', '\\frac', '\\\\', '<pad>']) {
-    assert.equal(tokenizer.isSpacing(ids(token)[0]), false, token);
-  }
+test('a vocabulary that is not the published layout is refused', () => {
   for (const vocabulary of [
     null,
     {},
@@ -347,39 +372,135 @@ test('spacing commands are recognized for the loop guard, and a bad vocabulary i
   }
 });
 
-const isSpacing = (token: number) => token === 4;
-const repeat = (unit: number[], times: number) => Array.from({ length: times }, () => unit).flat();
-const distinct = (length: number, first = 100) =>
-  Array.from({ length }, (_, index) => first + index);
+/** A formula of `count` terms without any repeat. */
+const terms = (count: number) =>
+  Array.from({ length: count }, (_, index) => `x_{${index}}`).join('+');
 
-test('the loop guard looks once the output has 128 tokens, then every 32', () => {
-  for (const length of [1, 32, 96, 127, 129, 159, 161]) assert.equal(loopGuardDue(length), false);
-  for (const length of [128, 160, 192, 256, 1024]) assert.equal(loopGuardDue(length), true);
+test('guard: the metric tokens are environment delimiters, control sequences and characters', () => {
+  assert.deepEqual(latexTokens(String.raw`\frac{a}{b}`).tokens, [
+    '\\frac',
+    '{',
+    'a',
+    '}',
+    '{',
+    'b',
+    '}',
+  ]);
+  assert.deepEqual(latexTokens('\\begin { array }{c}x\\end\n{array}').tokens, [
+    '\\begin{array}',
+    '{',
+    'c',
+    '}',
+    'x',
+    '\\end{array}',
+  ]);
+  assert.deepEqual(latexTokens(String.raw`\operatorname*{x} \\ \, \ a\ `).tokens, [
+    '\\operatorname*',
+    '{',
+    'x',
+    '}',
+    '\\\\',
+    '\\,',
+    '\\ ',
+    'a',
+    '\\ ',
+  ]);
+  // A backslash at the end is a token of its own, and a character outside the BMP is one token.
+  assert.deepEqual(latexTokens('a 𝔸\\').tokens, ['a', '𝔸', '\\']);
+  assert.deepEqual(latexTokens('ab  c').ends, [1, 2, 5]);
+  assert.deepEqual(latexTokens('').tokens, []);
 });
 
-test('a loop is a unit of at most 32 tokens repeated at least 4 times over at least 256 tokens', () => {
-  assert.equal(isLooping(repeat([7], 255), isSpacing), false);
-  assert.equal(isLooping(repeat([7], 256), isSpacing), true);
-  assert.equal(isLooping([...distinct(50), ...repeat([7], 256)], isSpacing), true);
-  assert.equal(isLooping(repeat([7, 8, 9], 85), isSpacing), false, '255 tokens');
-  assert.equal(isLooping(repeat([7, 8, 9], 86), isSpacing), true, '258 tokens');
-  // The repetition may be caught in the middle of a unit.
-  assert.equal(isLooping([...repeat([7, 8, 9], 86), 7, 8], isSpacing), true);
-  assert.equal(isLooping(repeat(distinct(32), 7), isSpacing), false, '224 tokens');
-  assert.equal(isLooping(repeat(distinct(32), 8), isSpacing), true, '256 tokens');
-  assert.equal(isLooping(repeat(distinct(33), 12), isSpacing), false, 'the unit is too long');
-  assert.equal(isLooping(distinct(600), isSpacing), false);
-  // A formula can repeat a short row many times without looping for 256 tokens.
-  assert.equal(isLooping([...distinct(200), ...repeat([7, 8, 9, 10], 30)], isSpacing), false);
-  // A loop that was left is not one any more.
-  assert.equal(isLooping([...repeat([7], 300), ...distinct(8)], isSpacing), false);
+test('guard: the longest back-to-back repeat at the end, by the tokens it spans', () => {
+  const tokens = (text: string) => text.split('');
+  const at = (text: string) => repeatAtEnd(tokens(text), text.length);
+  assert.deepEqual(at('xyabababab'), [2, 4]);
+  assert.deepEqual(at('xaaaa'), [1, 4]);
+  // The repeat may end inside a copy: "abc" three times and "ab".
+  assert.deepEqual(at('abcabcabcab'), [3, 3]);
+  assert.deepEqual(at('abcd'), [0, 0]);
+  assert.deepEqual(at('a'), [0, 0]);
+  assert.deepEqual(at(''), [0, 0]);
+  // Units of 1 and 2 span the same six tokens: the shorter one is reported.
+  assert.deepEqual(at('aaaaaa'), [1, 6]);
+  // Only the first `length` tokens count, and only units up to `maxUnit`.
+  assert.deepEqual(repeatAtEnd(tokens('ababx'), 4), [2, 2]);
+  assert.deepEqual(repeatAtEnd(tokens('abcabc'), 6, 2), [0, 0]);
 });
 
-test('16 spacing commands in a row at the end are a loop', () => {
-  assert.equal(isLooping([...distinct(120), ...repeat([4], 15)], isSpacing), false);
-  assert.equal(isLooping([...distinct(120), ...repeat([4], 16)], isSpacing), true);
-  assert.equal(isLooping([...distinct(120), ...repeat([4], 16), 9], isSpacing), false);
-  assert.equal(isLooping([], isSpacing), false);
+test('guard: a run of spacing commands at the end is counted from where it starts', () => {
+  assert.deepEqual(spacingRunAtEnd('a=b'), [0, 3]);
+  assert.deepEqual(spacingRunAtEnd('a ~ ~ ~'), [3, 2]);
+  assert.deepEqual(
+    spacingRunAtEnd(String.raw`a\,\;\quad\qquad \hspace{1em}\kern 3pt\hskip-1.5 em~\ `),
+    [9, 1],
+  );
+  // One partial command may follow the run; anything else ends it.
+  assert.deepEqual(spacingRunAtEnd(String.raw`a\quad\quad\qu`), [2, 1]);
+  assert.deepEqual(spacingRunAtEnd('a\\quad\\quad\\'), [2, 1]);
+  assert.deepEqual(spacingRunAtEnd(String.raw`a\quad\quadx`), [1, 1], '\\quadx is not spacing');
+  assert.deepEqual(spacingRunAtEnd(String.raw`a\quad\quad b`), [0, 13]);
+  // As Python's `$`: one final newline may follow.
+  assert.deepEqual(spacingRunAtEnd('a~~\\qu\n'), [2, 1]);
+});
+
+test('guard: 16 spacing commands at the end trip it, and the run is cut off', () => {
+  assert.equal(checkScreen2texGuard(`a=b ${'~ '.repeat(15)}`), undefined);
+  assert.deepEqual(checkScreen2texGuard(`a=b ${'~ '.repeat(16)}`), {
+    reason: 'spacing_run',
+    text: 'a=b',
+    detail: '16 spacing commands',
+  });
+  assert.deepEqual(checkScreen2texGuard(`x${'\\quad'.repeat(20)}\\qu`), {
+    reason: 'spacing_run',
+    text: 'x',
+    detail: '20 spacing commands',
+  });
+  assert.equal(checkScreen2texGuard(`${'~'.repeat(40)}x`), undefined, 'the run has ended');
+  // What is left is trimmed as Python's rstrip does: U+0085 is a space there, U+FEFF is not.
+  assert.equal(checkScreen2texGuard(`a\u0085${'~'.repeat(16)}`)?.text, 'a');
+  assert.equal(checkScreen2texGuard(`a\ufeff${'~'.repeat(16)}`)?.text, 'a\ufeff');
+});
+
+test('guard: a unit of at most 32 tokens repeated over 256 tokens trips it, and one copy is kept', () => {
+  assert.equal(checkScreen2texGuard(`A=${'0&'.repeat(127)}`), undefined, '254 tokens');
+  assert.deepEqual(checkScreen2texGuard(`A=${'0&'.repeat(128)}`), {
+    reason: 'repeat',
+    text: 'A=0&',
+    detail: '128 x 2 tokens',
+  });
+  // The output may stop inside a token: the repeat is also looked for without the last one.
+  assert.deepEqual(checkScreen2texGuard(`${'0&'.repeat(128)}\\qu`), {
+    reason: 'repeat',
+    text: '0&',
+    detail: '128 x 2 tokens',
+  });
+  // A unit of 32 tokens, eight times; a unit of 33 is not looked for.
+  const unit = 'abcdefghijklmnopqrstuvwxyz012345';
+  assert.deepEqual(checkScreen2texGuard(`\\alpha ${unit.repeat(8)}`), {
+    reason: 'repeat',
+    text: `\\alpha ${unit}`,
+    detail: '8 x 32 tokens',
+  });
+  assert.equal(checkScreen2texGuard(unit.repeat(7)), undefined, '224 tokens');
+  assert.equal(checkScreen2texGuard(`${unit}6`.repeat(12)), undefined, 'a unit of 33 tokens');
+  // A long formula without a loop is left alone, and so is one that left its loop.
+  assert.equal(checkScreen2texGuard(terms(400)), undefined);
+  assert.equal(checkScreen2texGuard(`${'0&'.repeat(200)}${terms(3)}`), undefined);
+});
+
+test('guard: only the last 4,000 characters are searched, and the cut is placed in the whole text', () => {
+  const start = `${terms(1500)}=𝔸`;
+  assert.ok(start.length > 9000);
+  assert.deepEqual(checkScreen2texGuard(`${start}\\\\ ${'0&'.repeat(200)}`), {
+    reason: 'repeat',
+    text: `${start}\\\\ 0&`,
+    detail: '200 x 2 tokens',
+  });
+  // A repeat longer than the window is cut at the first copy the window holds.
+  const cut = checkScreen2texGuard(`${start}${'0&'.repeat(3000)}`);
+  assert.equal(cut?.detail, '2000 x 2 tokens');
+  assert.equal(cut?.text, `${start}${'0&'.repeat(1001)}`);
 });
 
 const BOS = 1;
@@ -406,7 +527,10 @@ function fakeDecoder(
       assert.deepEqual(feeds.past_k0.dims, [1, 1, past.length, 1]);
       assert.deepEqual(Array.from(feeds.past_v0.data as Float32Array), past);
       assert.deepEqual(Array.from(feeds.cross_k0.data as Float32Array), [0.5]);
-      assert.ok(past.length + fed.length <= maxLength, 'no position past the last one');
+      assert.ok(
+        fed.length >= 1 && past.length + fed.length <= maxLength,
+        'no position past the last',
+      );
       assert.deepEqual(past, [BOS, ...target].slice(0, past.length), 'the cache is the output');
       assert.equal(fed[0], [BOS, ...target][past.length], 'the last token is fed first');
       runs.push(fed);
@@ -449,7 +573,9 @@ const shape = (vocabularySize: number, maxLength = 1024) => ({
   maxLength,
   proposals: 2,
 });
-const never = (token: number) => token === -1;
+const repeat = (unit: number[], times: number) => Array.from({ length: times }, () => unit).flat();
+const distinct = (length: number, first = 100) =>
+  Array.from({ length }, (_, index) => first + index);
 const RIGHT = (correct: [number, number]) => correct;
 const WRONG = (): [number, number] => [GARBAGE, GARBAGE];
 const FIRST_RIGHT = ([first]: [number, number]): [number, number] => [first, GARBAGE];
@@ -467,128 +593,179 @@ test('multi-token decoding gives the greedy output whatever the proposals are wo
     ['second right', SECOND_RIGHT, 11],
   ] as const) {
     const { session, runs } = fakeDecoder(target, propose, 40);
-    const decoded = await decodeScreen2tex(session, cross(), shape(40), {
-      maxTokens: 1023,
-      isSpacing: never,
-    });
+    const decoded = await decodeScreen2tex(session, cross(), shape(40), { maxTokens: 1023 });
     assert.deepEqual(decoded.tokens, target, name);
-    assert.equal(decoded.stop, 'eos', name);
+    assert.equal(decoded.finished, true, name);
+    assert.equal(decoded.guard, undefined, name);
     assert.equal(decoded.decoderRuns, expectedRuns, name);
     assert.equal(runs.length, expectedRuns, name);
     assert.deepEqual(runs[0], [BOS], 'the first run has no proposals to check');
     assert.ok(runs.slice(1).every((fed) => fed.length === 3));
-    // Every output token and the final <eos> has a probability: e^8 / (e^8 + 39).
-    const probability = Math.exp(8) / (Math.exp(8) + 39);
-    assert.equal(decoded.scored, target.length + 1, name);
-    assert.ok(Math.abs(decoded.lowestProbability - probability) < 1e-6);
-    assert.ok(Math.abs(decoded.logProbability - 11 * Math.log(probability)) < 1e-5);
+    // Every output token and the final <eos> has a log probability: e^8 / (e^8 + 39).
+    const expected = Math.log(Math.exp(8) / (Math.exp(8) + 39));
+    assert.equal(decoded.logProbabilities.length, target.length + 1, name);
+    for (const value of decoded.logProbabilities) assert.ok(Math.abs(value - expected) < 1e-9);
   }
 });
 
-test('right proposals are accepted up to the end of the output', async () => {
+test('right proposals are accepted up to the end of the output, and nothing after <eos> counts', async () => {
   for (const length of [1, 2, 3, 4, 9]) {
     const target = Array.from({ length }, (_, index) => 5 + index);
     const { session } = fakeDecoder(target, RIGHT, 40);
-    const decoded = await decodeScreen2tex(session, cross(), shape(40), {
-      maxTokens: 1023,
-      isSpacing: never,
-    });
+    const decoded = await decodeScreen2tex(session, cross(), shape(40), { maxTokens: 1023 });
     assert.deepEqual(decoded.tokens, target);
-    assert.equal(decoded.stop, 'eos');
+    assert.equal(decoded.finished, true);
     assert.equal(decoded.decoderRuns, 1 + Math.ceil(length / 3));
+    assert.equal(decoded.logProbabilities.length, length + 1);
   }
   const empty = await decodeScreen2tex(fakeDecoder([], RIGHT, 40).session, cross(), shape(40), {
     maxTokens: 1023,
-    isSpacing: never,
   });
   assert.deepEqual(empty.tokens, []);
-  assert.equal(empty.stop, 'eos');
-  assert.equal(empty.scored, 1);
+  assert.equal(empty.finished, true);
+  assert.equal(empty.logProbabilities.length, 1);
 });
 
-test('plain greedy decoding feeds one token per run', async () => {
-  const target = Array.from({ length: 10 }, (_, index) => 5 + index);
-  const { session, runs } = fakeDecoder(target, RIGHT, 40);
-  const decoded = await decodeScreen2tex(session, cross(), shape(40), {
-    maxTokens: 1023,
-    isSpacing: never,
-    useProposals: false,
-  });
-  assert.deepEqual(decoded.tokens, target);
-  assert.equal(decoded.decoderRuns, 11);
-  assert.ok(runs.every((fed) => fed.length === 1));
-});
-
-test('decoding stops exactly at the token limit and never feeds past the last position', async () => {
+test('decoding stops at the token limit and never feeds past the last position', async () => {
   const target = distinct(40, 5);
   for (const propose of [RIGHT, WRONG, FIRST_RIGHT]) {
+    // With right proposals the third run reaches seven tokens; five are kept.
     const limited = await decodeScreen2tex(
       fakeDecoder(target, propose, 60).session,
       cross(),
       shape(60),
-      {
-        maxTokens: 5,
-        isSpacing: never,
-      },
+      { maxTokens: 5 },
     );
     assert.deepEqual(limited.tokens, target.slice(0, 5));
-    assert.equal(limited.stop, 'length');
-    assert.equal(limited.scored, 5);
+    assert.equal(limited.finished, false);
+    assert.equal(limited.guard, undefined);
+    assert.equal(limited.logProbabilities.length, 5);
   }
   // Eight positions hold <bos> and seven tokens; the fake refuses anything beyond them.
-  const { session, runs } = fakeDecoder(target, RIGHT, 60, 8);
-  const full = await decodeScreen2tex(session, cross(), shape(60, 8), {
-    maxTokens: 7,
-    isSpacing: never,
+  for (const [propose, lengths] of [
+    [RIGHT, [1, 3, 3]],
+    [FIRST_RIGHT, [1, 3, 3, 3]],
+    // The last run has two positions left for its three tokens.
+    [WRONG, [1, 3, 3, 3, 3, 3, 2]],
+  ] as const) {
+    const { session, runs } = fakeDecoder(target, propose, 60, 8);
+    const full = await decodeScreen2tex(session, cross(), shape(60, 8), { maxTokens: 7 });
+    assert.deepEqual(full.tokens, target.slice(0, 7));
+    assert.equal(full.finished, false);
+    assert.deepEqual(
+      runs.map((fed) => fed.length),
+      lengths,
+    );
+  }
+  // An <eos> found by the run that passes the limit still ends the output.
+  const short = distinct(6, 5);
+  const ended = await decodeScreen2tex(fakeDecoder(short, RIGHT, 60).session, cross(), shape(60), {
+    maxTokens: 5,
   });
-  assert.deepEqual(full.tokens, target.slice(0, 7));
-  assert.equal(full.stop, 'length');
-  assert.deepEqual(
-    runs.map((fed) => fed.length),
-    [1, 3, 3],
-  );
+  assert.deepEqual(ended.tokens, short.slice(0, 5));
+  assert.equal(ended.finished, true);
+  assert.equal(ended.logProbabilities.length, 6, 'five tokens and <eos>');
   for (const maxTokens of [0, 8, 1.5, NaN]) {
     await assert.rejects(
-      decodeScreen2tex(session, cross(), shape(60, 8), { maxTokens, isSpacing: never }),
+      decodeScreen2tex(fakeDecoder(target, RIGHT, 60, 8).session, cross(), shape(60, 8), {
+        maxTokens,
+      }),
       /maxTokens/,
     );
   }
 });
 
-test('the loop guard ends decoding at the check that finds the loop', async () => {
-  // One token for ever: caught at 256 tokens, the first check where the repetition is long enough.
-  for (const propose of [RIGHT, WRONG]) {
+test('the guard is asked once the output has 128 tokens, then every 32 tokens, and ends decoding', async () => {
+  const target = distinct(300, 5);
+  const trip: Screen2texGuardTrip = { reason: 'repeat', text: 'cut', detail: 'test' };
+  for (const [propose, lengths] of [
+    // One token per run.
+    [WRONG, [128, 160, 192]],
+    // Three tokens per run after the first: 130 is the first length from 128 on.
+    [RIGHT, [130, 163, 196]],
+  ] as const) {
+    const asked: number[] = [];
     const decoded = await decodeScreen2tex(
-      fakeDecoder(repeat([9], 600), propose, 40).session,
+      fakeDecoder(target, propose, 400).session,
       cross(),
-      shape(40),
-      { maxTokens: 1023, isSpacing: never },
+      shape(400),
+      {
+        maxTokens: 1023,
+        guard: (tokens) => {
+          assert.deepEqual(tokens, target.slice(0, tokens.length));
+          asked.push(tokens.length);
+          return asked.length === 3 ? trip : undefined;
+        },
+      },
     );
-    assert.equal(decoded.stop, 'loop');
-    assert.deepEqual(decoded.tokens, repeat([9], 256));
-    assert.equal(decoded.scored, 256);
+    assert.deepEqual(asked, lengths);
+    assert.equal(decoded.guard, trip);
+    assert.equal(decoded.finished, false);
+    assert.deepEqual(decoded.tokens, target.slice(0, lengths[2]));
+    assert.equal(decoded.logProbabilities.length, lengths[2]);
   }
-  // Spacing from token 100 on: caught at the first check, at 128 tokens.
-  const spaced = [...distinct(100, 100), ...repeat([4], 300)];
-  const decoded = await decodeScreen2tex(
-    fakeDecoder(spaced, RIGHT, 400).session,
+  // A guard that never trips changes nothing, and a short output never reaches it.
+  let calls = 0;
+  const guard = () => {
+    calls++;
+    return undefined;
+  };
+  const whole = await decodeScreen2tex(
+    fakeDecoder(target, RIGHT, 400).session,
     cross(),
     shape(400),
     {
       maxTokens: 1023,
-      isSpacing,
+      guard,
     },
   );
-  assert.equal(decoded.stop, 'loop');
-  assert.deepEqual(decoded.tokens, spaced.slice(0, 128));
-  // A long output without a loop is left alone.
-  const long = distinct(300, 5);
-  const whole = await decodeScreen2tex(fakeDecoder(long, RIGHT, 400).session, cross(), shape(400), {
+  assert.deepEqual(whole.tokens, target);
+  assert.equal(whole.finished, true);
+  assert.equal(calls, 6, 'at 130, 163, 196, 229, 262 and 295 tokens');
+  calls = 0;
+  await decodeScreen2tex(fakeDecoder(distinct(127, 5), WRONG, 400).session, cross(), shape(400), {
     maxTokens: 1023,
-    isSpacing,
+    guard,
   });
-  assert.equal(whole.stop, 'eos');
-  assert.deepEqual(whole.tokens, long);
+  assert.equal(calls, 0);
+});
+
+test('a looping output is stopped by the guard and cut where the loop began', async () => {
+  const guard = (tokens: readonly number[]) => checkScreen2texGuard(tokenizer.decode(tokens));
+  const size = VOCABULARY.length;
+  // "a" for ever: the checks at 128 to 224 tokens see too short a repeat, the one at 256 trips.
+  const looping = await decodeScreen2tex(
+    fakeDecoder(repeat(ids('a'), 600), WRONG, size).session,
+    cross(),
+    shape(size),
+    { maxTokens: 1023, guard },
+  );
+  assert.equal(looping.finished, false);
+  assert.equal(looping.tokens.length, 256);
+  assert.deepEqual(looping.guard, { reason: 'repeat', text: 'a', detail: '256 x 1 tokens' });
+  // With right proposals the lengths are 130, 163, 196, 229 and 262.
+  const faster = await decodeScreen2tex(
+    fakeDecoder(repeat(ids('a'), 600), RIGHT, size).session,
+    cross(),
+    shape(size),
+    { maxTokens: 1023, guard },
+  );
+  assert.equal(faster.tokens.length, 262);
+  assert.deepEqual(faster.guard, { reason: 'repeat', text: 'a', detail: '262 x 1 tokens' });
+  // 100 tokens of formula, then "~" for ever: caught by the first check, at 128 tokens.
+  const formula = Array.from({ length: 100 }, (_, index) => 'abcdefghijklmnopqrstuvw'[index % 23]);
+  const spaced = await decodeScreen2tex(
+    fakeDecoder([...ids(...formula), ...repeat(ids('~'), 300)], WRONG, size).session,
+    cross(),
+    shape(size),
+    { maxTokens: 1023, guard },
+  );
+  assert.equal(spaced.tokens.length, 128);
+  assert.deepEqual(spaced.guard, {
+    reason: 'spacing_run',
+    text: formula.join(''),
+    detail: '28 spacing commands',
+  });
 });
 
 test('decoding checks the timeout before each run and refuses malformed decoder output', async () => {
@@ -598,7 +775,6 @@ test('decoding checks the timeout before each run and refuses malformed decoder 
   await assert.rejects(
     decodeScreen2tex(session, cross(), shape(60), {
       maxTokens: 1023,
-      isSpacing: never,
       checkTimeout: () => {
         if (++checks === 4) throw new Error('too slow');
       },
@@ -612,7 +788,7 @@ test('decoding checks the timeout before each run and refuses malformed decoder 
       { run: async (feeds) => change(await fakeDecoder(target, RIGHT, 60).session.run(feeds)) },
       cross(),
       shape(60),
-      { maxTokens: 1023, isSpacing: never },
+      { maxTokens: 1023 },
     );
   await assert.rejects(
     broken(({ logits, ...rest }) => ({
@@ -643,172 +819,174 @@ test('decoding checks the timeout before each run and refuses malformed decoder 
   );
 });
 
-test('KaTeX accepts what the app can show inline, and formulas it accepts are left alone', () => {
-  assert.equal(rendersInKatex(String.raw`x=\frac{-b\pm\sqrt{b^{2}-4ac}}{2a}`), true);
-  assert.equal(rendersInKatex(String.raw`\begin{aligned}a&=b\\c&=d\end{aligned}`), true);
-  assert.equal(rendersInKatex(String.raw`\mathrm{Poincar\'e}`), true);
-  assert.equal(rendersInKatex(String.raw`\frac{a}{b`), false);
-  assert.equal(rendersInKatex(String.raw`\left(x`), false);
-  assert.equal(rendersInKatex(String.raw`\begin{split}a&=b\end{split}`), false);
-
-  for (const latex of [
-    String.raw`x=\frac{-b\pm\sqrt{b^{2}-4ac}}{2a}`,
-    String.raw`\mathrm{Poincar\'e}`,
-    String.raw`\left(\frac{a}{b}\right)`,
-    '',
-    '  ',
-  ]) {
-    assert.deepEqual(repairScreen2texLatex(latex), { latex, repairs: [] });
-  }
-  let checks = 0;
-  repairScreen2texLatex('x', () => {
-    checks++;
-    return true;
-  });
-  assert.equal(checks, 1, 'a formula that renders is checked once and not touched');
+// The cases of the reference's tests/runtime/test_katex_repair.py.
+test('repair: math accents become text accents inside text groups only', () => {
+  assert.equal(
+    textAccents(String.raw`\pi^{\text{pro\dot{e}t}}\dot{x}`),
+    String.raw`\pi^{\text{pro\.{e}t}}\dot{x}`,
+  );
+  assert.equal(textAccents(String.raw`\text{a}\hat{b}`), String.raw`\text{a}\hat{b}`);
+  assert.equal(
+    textAccents(
+      String.raw`\mbox{\acute{a}\grave{a}\hat{a}\tilde{a}\bar{a}\ddot{a}\breve{a}\check{a}}`,
+    ),
+    '\\mbox{\\\'{a}\\`{a}\\^{a}\\~{a}\\={a}\\"{a}\\u{a}\\v{a}}',
+  );
+  assert.equal(
+    textAccents(String.raw`\textbf{a{\dot{b}}c}\dot{d}`),
+    String.raw`\textbf{a{\.{b}}c}\dot{d}`,
+  );
+  // \textnormal is not one of the reference's text commands, and \text needs a brace group.
+  assert.equal(textAccents(String.raw`\textnormal{\dot{a}}`), String.raw`\textnormal{\dot{a}}`);
+  assert.equal(textAccents(String.raw`\text\dot{a}`), String.raw`\text\dot{a}`);
+  assert.equal(
+    textAccents(String.raw`\text{\constructor\vec{a}}`),
+    String.raw`\text{\constructor\vec{a}}`,
+  );
 });
 
 test('repair: split becomes aligned', () => {
   assert.equal(
-    replaceSplit(String.raw`\begin{split}a&=b\\c&=d\end{split}`),
-    String.raw`\begin{aligned}a&=b\\c&=d\end{aligned}`,
+    splitToAligned(String.raw`\begin{split}a&=b&c\end{split}`),
+    String.raw`\begin{aligned}a&=b&c\end{aligned}`,
   );
-  assert.deepEqual(repairScreen2texLatex(String.raw`y=\begin{split}a&=b\\c&=d\end{split}`), {
-    latex: String.raw`y=\begin{aligned}a&=b\\c&=d\end{aligned}`,
-    repairs: ['split'],
-  });
+  assert.equal(
+    splitToAligned(String.raw`\begin{split}a\end{split}+\begin{split}b\end{split}`),
+    String.raw`\begin{aligned}a\end{aligned}+\begin{aligned}b\end{aligned}`,
+  );
 });
 
-test('repair: unclosed braces are closed', () => {
-  for (const [broken, repaired] of [
-    [String.raw`\frac{a}{b`, String.raw`\frac{a}{b}`],
-    [String.raw`x^{2^{n`, String.raw`x^{2^{n}}`],
-    [String.raw`\sqrt{\frac{a}{b}`, String.raw`\sqrt{\frac{a}{b}}`],
-    // The brace closes inside its environment, not after it.
+test('repair: \\left and \\right are balanced in groups, cells and environments', () => {
+  assert.equal(balanceLeftRight(String.raw`\left| x`), String.raw`\left| x\right.`);
+  assert.equal(balanceLeftRight(String.raw`x \right)`), String.raw`\left.x \right)`);
+  assert.equal(
+    balanceLeftRight(String.raw`\frac{\left(a}{b}`),
+    String.raw`\frac{\left(a\right.}{b}`,
+  );
+  assert.equal(
+    balanceLeftRight(String.raw`\begin{array}{cc}\left( a & b\end{array}`),
+    String.raw`\begin{array}{cc}\left( a \right.& b\end{array}`,
+  );
+  assert.equal(
+    balanceLeftRight(String.raw`\begin{array}{c}a\end{array}\right\}`),
+    String.raw`\left.\begin{array}{c}a\end{array}\right\}`,
+  );
+  const balanced = String.raw`\left(\frac{a}{b}\right)`;
+  assert.equal(balanceLeftRight(balanced), balanced);
+  // A row ends a cell too, and each unmatched \right opens at the start of its own cell.
+  assert.equal(
+    balanceLeftRight(String.raw`\begin{cases}\left(a\\b\right)\right]&c\end{cases}`),
+    String.raw`\begin{cases}\left(a\right.\\\left.\left.b\right)\right]&c\end{cases}`,
+  );
+  // Without a column specification the group after \begin{...} is content.
+  assert.equal(
+    balanceLeftRight(String.raw`\begin{matrix}{\left(a}\end{matrix}`),
+    String.raw`\begin{matrix}{\left(a\right.}\end{matrix}`,
+  );
+});
+
+test('repair: braces and environments left open are closed, innermost first', () => {
+  assert.equal(closeOpen(String.raw`\begin{array}{c`), String.raw`\begin{array}{c}\end{array}`);
+  assert.equal(closeOpen(String.raw`x^{2`), String.raw`x^{2}`);
+  const closed = String.raw`\begin{array}{c}a\end{array}`;
+  assert.equal(closeOpen(closed), closed);
+  assert.equal(
+    closeOpen(String.raw`\begin{cases}\frac{1}{\sqrt{2`),
+    String.raw`\begin{cases}\frac{1}{\sqrt{2}}\end{cases}`,
+  );
+  // An \end closes what was left open inside its environment; a stray } or \end changes nothing.
+  assert.equal(
+    closeOpen(String.raw`\begin{array}{c}\frac{a\end{array}+{b`),
+    String.raw`\begin{array}{c}\frac{a\end{array}+{b}`,
+  );
+  assert.equal(closeOpen(String.raw`a}\end{cases}`), String.raw`a}\end{cases}`);
+  // The string itself is kept, with a backslash at its end.
+  assert.equal(closeOpen('{a\\'), '{a\\}');
+});
+
+test('the KaTeX check is the reference one: display mode, with the bundled KaTeX', () => {
+  assert.equal(rendersInKatex(String.raw`x=\frac{-b\pm\sqrt{b^{2}-4ac}}{2a}`), true);
+  assert.equal(rendersInKatex(String.raw`\begin{aligned}a&=b\\c&=d\end{aligned}`), true);
+  assert.equal(rendersInKatex(String.raw`\begin{align}a&=b\end{align}`), true, 'display only');
+  assert.equal(rendersInKatex(''), true);
+  assert.equal(rendersInKatex(String.raw`\frac{a}{b`), false);
+  assert.equal(rendersInKatex(String.raw`\left(x`), false);
+  assert.equal(rendersInKatex(String.raw`\notacommand`), false);
+});
+
+test('repair: the failures seen in the model’s outputs render after it', () => {
+  for (const [broken, latex, repairs] of [
     [
-      String.raw`\begin{pmatrix}a&\frac{1}{2\end{pmatrix}`,
-      String.raw`\begin{pmatrix}a&\frac{1}{2}\end{pmatrix}`,
+      // \left without \right
+      String.raw`\left|\frac{1}{n}\log|T|-H(W|P)|\leq\epsilon_{n}.`,
+      String.raw`\left|\frac{1}{n}\log|T|-H(W|P)|\leq\epsilon_{n}.\right.`,
+      ['balance_left_right'],
     ],
-    // An escaped brace is a symbol, not a group.
-    [String.raw`\{a,b\}^{2`, String.raw`\{a,b\}^{2}`],
-  ]) {
-    assert.deepEqual(repairScreen2texLatex(broken), { latex: repaired, repairs: ['braces'] });
+    [
+      // \right without \left
+      String.raw`\begin{array}{c}v(0)=0\end{array}\right\}`,
+      String.raw`\left.\begin{array}{c}v(0)=0\end{array}\right\}`,
+      ['balance_left_right'],
+    ],
+    [
+      // a math accent in text mode
+      String.raw`\pi_{1}^{\text{pro\dot{e}t}}(V_{N},x)`,
+      String.raw`\pi_{1}^{\text{pro\.{e}t}}(V_{N},x)`,
+      ['text_accents'],
+    ],
+    [
+      // too many & for split
+      String.raw`\begin{split}a&=b&=c\\d&=e&=f\end{split}`,
+      String.raw`\begin{aligned}a&=b&=c\\d&=e&=f\end{aligned}`,
+      ['split_to_aligned'],
+    ],
+    [
+      // cut by the loop guard
+      String.raw`\begin{array}{cccc}1&`,
+      String.raw`\begin{array}{cccc}1&\end{array}`,
+      ['close_open'],
+    ],
+    [
+      // The steps add up, each on the result of the one before.
+      String.raw`\begin{split}\left(a&=b&=\text{\dot{c}`,
+      String.raw`\begin{aligned}\left(a\right.&=b&=\text{\.{c}}\end{aligned}`,
+      ['text_accents', 'split_to_aligned', 'balance_left_right', 'close_open'],
+    ],
+  ] as const) {
+    assert.equal(rendersInKatex(broken), false, broken);
+    assert.deepEqual(repairScreen2texLatex(broken), { latex, repairs }, broken);
+    assert.equal(rendersInKatex(latex), true, latex);
   }
 });
 
-test('repair: an unmatched \\left or \\right gets an invisible partner in the same group', () => {
-  for (const [broken, repaired] of [
-    [String.raw`\left(\frac{a}{b}`, String.raw`\left(\frac{a}{b}\right.`],
-    [String.raw`a+b\right)`, String.raw`\left.a+b\right)`],
-    [String.raw`\left\{a`, String.raw`\left\{a\right.`],
-    [String.raw`x^{\left(a}+b`, String.raw`x^{\left(a\right.}+b`],
-    [String.raw`x^{a\right)}+b`, String.raw`x^{\left.a\right)}+b`],
-    [String.raw`\left(\left[a\right]`, String.raw`\left(\left[a\right]\right.`],
-    // KaTeX needs both ends in one table cell.
-    [
-      String.raw`\begin{array}{cc}\left(a&b\right)\end{array}`,
-      String.raw`\begin{array}{cc}\left(a\right.&\left.b\right)\end{array}`,
-    ],
-    [
-      String.raw`\begin{cases}\left(a&b\end{cases}`,
-      String.raw`\begin{cases}\left(a\right.&b\end{cases}`,
-    ],
-    // The partner goes in the same row, after the row's extra space if it has one.
-    [
-      String.raw`\begin{aligned}\left(a\\b\end{aligned}`,
-      String.raw`\begin{aligned}\left(a\right.\\b\end{aligned}`,
-    ],
-    [
-      String.raw`\begin{aligned}a\\b\right)\end{aligned}`,
-      String.raw`\begin{aligned}a\\\left.b\right)\end{aligned}`,
-    ],
-    [
-      String.raw`\begin{aligned}a\\[2pt]b\right)\end{aligned}`,
-      String.raw`\begin{aligned}a\\[2pt]\left.b\right)\end{aligned}`,
-    ],
-  ]) {
-    assert.deepEqual(repairScreen2texLatex(broken), { latex: repaired, repairs: ['delimiters'] });
-  }
-  // A pair that spans a whole table is already matched.
-  const matched = String.raw`\left(\begin{array}{cc}a&b\\c&d\end{array}\right)`;
-  assert.deepEqual(balanceGroups(matched), { latex: matched, delimiters: false, braces: false });
-  // KaTeX renders a pair that spans two rows, so the repair never starts for it alone. When
-  // something else is broken too, the pair is split into one per row, which LaTeX requires.
-  const rows = String.raw`\begin{aligned}\left(a\\b\right)\end{aligned}`;
-  assert.deepEqual(repairScreen2texLatex(rows), { latex: rows, repairs: [] });
-  assert.deepEqual(
-    repairScreen2texLatex(String.raw`\begin{aligned}\left(a\\b\right)^{2\end{aligned}`),
-    {
-      latex: String.raw`\begin{aligned}\left(a\right.\\\left.b\right)^{2}\end{aligned}`,
-      repairs: ['delimiters', 'braces'],
-    },
-  );
-});
-
-test('repair: an output cut off in the middle is closed in nesting order', () => {
-  assert.deepEqual(repairScreen2texLatex(String.raw`\left(\frac{a}{b`), {
-    latex: String.raw`\left(\frac{a}{b}\right.`,
-    repairs: ['delimiters', 'braces'],
-  });
-  assert.deepEqual(repairScreen2texLatex(String.raw`\sqrt{\left(x+\frac{1}{y`), {
-    latex: String.raw`\sqrt{\left(x+\frac{1}{y}\right.}`,
-    repairs: ['delimiters', 'braces'],
-  });
-  assert.deepEqual(repairScreen2texLatex(String.raw`\begin{split}\left(a&=b\end{split}`), {
-    latex: String.raw`\begin{aligned}\left(a\right.&=b\end{aligned}`,
-    repairs: ['split', 'delimiters'],
-  });
-});
-
-test('repair: text-mode accents in math become math accents', () => {
-  assert.equal(replaceTextAccents(String.raw`\'e`), String.raw`\acute e`);
-  assert.equal(replaceTextAccents(String.raw`\"{o}+\^\alpha`), String.raw`\ddot{o}+\hat\alpha`);
-  assert.equal(
-    replaceTextAccents(String.raw`\v s\u{g}\.x\=a`),
-    String.raw`\check s\breve{g}\dot x\bar a`,
-  );
-  assert.equal(replaceTextAccents('\\`a\\~n\\r a'), String.raw`\grave a\tilde n\mathring a`);
-  assert.equal(replaceTextAccents(String.raw`x^{\'}`), String.raw`x^{\acute{}}`);
-  assert.equal(
-    replaceTextAccents(String.raw`\text{caf\'e}\'e\mbox{\"o}`),
-    String.raw`\text{caf\'e}\acute e\mbox{\"o}`,
-    'text arguments keep their accents',
-  );
-  assert.equal(
-    replaceTextAccents(String.raw`\beta\vec{v}\,\bar{x}`),
-    String.raw`\beta\vec{v}\,\bar{x}`,
-  );
-
-  // KaTeX has no \b; an accent with nothing to sit on is an error too.
-  assert.deepEqual(repairScreen2texLatex(String.raw`\b{a}+1`), {
-    latex: String.raw`\underline{a}+1`,
-    repairs: ['accents'],
-  });
-  assert.deepEqual(repairScreen2texLatex(String.raw`x^{\'}`), {
-    latex: String.raw`x^{\acute{}}`,
-    repairs: ['accents'],
-  });
-  assert.deepEqual(repairScreen2texLatex(String.raw`\text{caf\'e}+\b{x`), {
-    latex: String.raw`\text{caf\'e}+\underline{x}`,
-    repairs: ['accents', 'braces'],
-  });
-});
-
-test('repair: a formula no fix rescues is returned as the model wrote it', () => {
+test('repair: a formula that renders is not touched, and one no step rescues is returned as it is', () => {
   for (const latex of [
-    String.raw`\frac{a}{b}}`,
-    String.raw`\notacommand{x`,
-    String.raw`\begin{array}{c}a`,
-    String.raw`\left(\notacommand`,
+    String.raw`x=\frac{-b\pm\sqrt{b^{2}-4ac}}{2a}`,
+    String.raw`\left(\frac{a}{b}\right)`,
+    '',
   ]) {
-    assert.equal(rendersInKatex(latex), false);
     assert.deepEqual(repairScreen2texLatex(latex), { latex, repairs: [] });
   }
+  let checks = 0;
+  repairScreen2texLatex(String.raw`\left(x`, () => {
+    checks++;
+    return true;
+  });
+  assert.equal(checks, 1, 'a formula that renders is checked once');
+
+  // \frac with one argument: no step fixes it.
+  const hopeless = String.raw`x^{\frac9}`;
+  assert.deepEqual(repairScreen2texLatex(hopeless), { latex: hopeless, repairs: [] });
+  // Every step that changes the formula is checked; a step that changes nothing is not.
   const attempts: string[] = [];
   const result = repairScreen2texLatex(String.raw`\left(\frac{a}{b`, (latex) => {
     attempts.push(latex);
     return false;
   });
   assert.deepEqual(result, { latex: String.raw`\left(\frac{a}{b`, repairs: [] });
-  assert.deepEqual(attempts, [String.raw`\left(\frac{a}{b`, String.raw`\left(\frac{a}{b}\right.`]);
+  assert.deepEqual(attempts, [
+    String.raw`\left(\frac{a}{b`,
+    String.raw`\left(\frac{a}{b\right.`,
+    String.raw`\left(\frac{a}{b\right.}`,
+  ]);
 });

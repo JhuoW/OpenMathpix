@@ -1,24 +1,27 @@
 import katex from 'katex';
 
-// Repairs for model output that KaTeX rejects, the counterpart of s2t/runtime/katex_repair.py.
-// The model card names the fixes: text-mode accents, `split` to `aligned`, unmatched `\left`
-// and `\right`, and unclosed braces. UNVERIFIED: the steps below were written from that list
-// and have not been compared with the Python reference or its test cases.
+// Repairs for model output that KaTeX rejects: a port of s2t/runtime/katex_repair.py. They run
+// only when the KaTeX check fails, so a valid output is never touched, and each step targets
+// one failure seen in the student's outputs and leaves the rest of the string as it is.
 
-export type Screen2texRepair = 'accents' | 'split' | 'delimiters' | 'braces';
+export type Screen2texRepair =
+  | 'text_accents'
+  | 'split_to_aligned'
+  | 'balance_left_right'
+  | 'close_open';
 
 /**
- * True when the app's KaTeX renders the formula. Inline mode is the stricter of the two: it
- * also refuses the environments that are valid in display math only, and results are pasted
- * into both.
+ * The reference's KaTeX check, with the app's bundled KaTeX: display mode, strict "ignore", no
+ * trust, at most 1,000 macro expansions.
  */
 export function rendersInKatex(latex: string): boolean {
   try {
     katex.renderToString(latex, {
-      displayMode: false,
+      displayMode: true,
       throwOnError: true,
       strict: 'ignore',
-      output: 'html',
+      trust: false,
+      maxExpand: 1000,
     });
     return true;
   } catch {
@@ -26,261 +29,217 @@ export function rendersInKatex(latex: string): boolean {
   }
 }
 
-const CONTROL_SEQUENCE = /\\(?:[A-Za-z]+|[\s\S])/y;
+// A control word (starred or not), a control symbol, a brace or `&`, or the text between them.
+// As in Python's findall, what matches none of these (a lone backslash at the end) is dropped.
+const TOKEN = /\\[A-Za-z]+\*?|\\.|[{}&]|[^\\{}&]+/gsu;
 
-function controlSequenceAt(latex: string, index: number): string | undefined {
-  if (latex[index] !== '\\') return undefined;
-  CONTROL_SEQUENCE.lastIndex = index;
-  return CONTROL_SEQUENCE.exec(latex)?.[0];
+function tokenize(latex: string): string[] {
+  return latex.match(TOKEN) ?? [];
 }
 
-/** Index after the group that opens at `index`, or -1 if `index` is not `{` or it never closes. */
-function groupEnd(latex: string, index: number): number {
-  if (latex[index] !== '{') return -1;
-  let depth = 0;
-  for (let position = index; position < latex.length; position++) {
-    const character = latex[position];
-    if (character === '\\') position++;
-    else if (character === '{') depth++;
-    else if (character === '}' && --depth === 0) return position + 1;
-  }
-  return -1;
-}
-
-const skipSpaces = (latex: string, index: number) => {
-  while (latex[index] === ' ') index++;
-  return index;
-};
-
-// Text-mode accents and the math accents that draw the same mark.
-const MATH_ACCENTS: Record<string, string> = {
-  "\\'": '\\acute',
-  '\\`': '\\grave',
-  '\\^': '\\hat',
-  '\\~': '\\tilde',
-  '\\"': '\\ddot',
-  '\\.': '\\dot',
-  '\\=': '\\bar',
-  '\\u': '\\breve',
-  '\\v': '\\check',
-  '\\r': '\\mathring',
-  '\\b': '\\underline',
-};
+// Math accents and the text-mode accents that draw the same mark.
+const TEXT_ACCENTS = new Map([
+  ['dot', '.'],
+  ['acute', "'"],
+  ['grave', '`'],
+  ['hat', '^'],
+  ['tilde', '~'],
+  ['bar', '='],
+  ['ddot', '"'],
+  ['breve', 'u'],
+  ['check', 'v'],
+]);
 const TEXT_COMMANDS = new Set([
   '\\text',
   '\\textrm',
-  '\\textbf',
   '\\textit',
+  '\\textbf',
   '\\textsf',
   '\\texttt',
-  '\\textnormal',
-  '\\textup',
-  '\\textmd',
   '\\mbox',
-  '\\hbox',
 ]);
 
-/** Replace text-mode accents used in math with math accents; text arguments are left alone. */
-export function replaceTextAccents(latex: string): string {
-  let result = '';
+/**
+ * `text_accents`: a math accent inside a text-mode group (`\text{pro\dot{e}t}`) becomes the
+ * text accent (`\.{e}`); KaTeX refuses math accents in text mode.
+ */
+export function textAccents(latex: string): string {
+  const tokens = tokenize(latex);
+  const out: string[] = [];
   let index = 0;
-  while (index < latex.length) {
-    const name = controlSequenceAt(latex, index);
-    if (!name) {
-      result += latex[index++];
-      continue;
-    }
-    index += name.length;
-    if (TEXT_COMMANDS.has(name)) {
-      const start = skipSpaces(latex, index);
-      const end = groupEnd(latex, start);
-      if (end > 0) {
-        result += name + latex.slice(index, end);
-        index = end;
-        continue;
+  while (index < tokens.length) {
+    const token = tokens[index];
+    out.push(token);
+    if (TEXT_COMMANDS.has(token) && tokens[index + 1] === '{') {
+      let depth = 0;
+      let inner = index + 1;
+      while (inner < tokens.length) {
+        const current = tokens[inner];
+        depth += Number(current === '{') - Number(current === '}');
+        const accent = current.startsWith('\\') ? TEXT_ACCENTS.get(current.slice(1)) : undefined;
+        out.push(accent === undefined ? current : `\\${accent}`);
+        inner++;
+        if (depth === 0) break;
       }
-    }
-    const accent = MATH_ACCENTS[name];
-    if (!accent) {
-      result += name;
+      index = inner;
       continue;
     }
-    index = skipSpaces(latex, index);
-    const next = latex[index];
-    // An accent needs something to sit on.
-    if (next === undefined || '}&$'.includes(next) || latex.startsWith('\\\\', index)) {
-      result += `${accent}{}`;
-    } else {
-      result += /[A-Za-z]/.test(next) ? `${accent} ` : accent;
-    }
+    index++;
   }
-  return result;
+  return out.join('');
 }
 
-/** `split` is valid only inside an equation; `aligned` lays out the same way anywhere. */
-export function replaceSplit(latex: string): string {
-  return latex.replace(/\\(begin|end)\{split\}/g, '\\$1{aligned}');
+/** `split_to_aligned`: `split` with more than one `&` per row becomes `aligned`. */
+export function splitToAligned(latex: string): string {
+  return latex
+    .replaceAll('\\begin{split}', '\\begin{aligned}')
+    .replaceAll('\\end{split}', '\\end{aligned}');
 }
 
-const ARGUMENT_ENVIRONMENTS = new Set(['array', 'darray', 'subarray', 'alignedat', 'alignat']);
-const ROW_SKIP = /\s*\[\s*-?(?:\d+\.?\d*|\.\d+)\s*(?:pt|em|ex|mu|cm|mm|in|bp|pc|dd|cc|sp)\s*\]/y;
+// Environments whose `\begin{name}` is followed by a column specification.
+const SPEC_ENVIRONMENTS = new Set([
+  'array',
+  'darray',
+  'subarray',
+  'alignat',
+  'alignat*',
+  'alignedat',
+  'tabular',
+]);
+
+/** Index after the brace group that starts at `tokens[start] === '{'`. */
+function groupEnd(tokens: readonly string[], start: number): number {
+  let depth = 0;
+  for (let index = start; index < tokens.length; index++) {
+    depth += Number(tokens[index] === '{') - Number(tokens[index] === '}');
+    if (depth === 0) return index + 1;
+  }
+  return tokens.length;
+}
 
 interface Frame {
-  kind: 'top' | 'brace' | 'environment' | 'left';
-  /** Where the current group or table cell starts: an unmatched `\right` gets its `\left.` here. */
+  /** Index in the output where the group or cell starts. */
   start: number;
+  /** `\left`s still open in it. */
+  open: number;
+  kind: 'top' | 'environment' | 'brace';
 }
 
 /**
- * Close what the formula leaves open, in nesting order. A `\left` gets `\right.` where its
- * group or table cell ends, which KaTeX requires to hold both; a `\right` without a `\left`
- * gets `\left.` where its group or cell starts; an open brace is closed where its environment
- * or the formula ends.
+ * `balance_left_right`: within each brace group, environment and array cell (`&` and `\\` end a
+ * cell), an unmatched `\left` is closed with `\right.` and an unmatched `\right` is opened with
+ * `\left.`; KaTeX requires both in one group.
  */
-export function balanceGroups(latex: string): {
-  latex: string;
-  delimiters: boolean;
-  braces: boolean;
-} {
-  const insertions: { index: number; text: string }[] = [];
-  const stack: Frame[] = [{ kind: 'top', start: 0 }];
-  let delimiters = false;
-  let braces = false;
-  /** Close every frame above `keep`, inserting the closers before `index`. */
-  const closeTo = (keep: number, index: number) => {
-    while (stack.length - 1 > keep) {
-      const frame = stack.pop()!;
-      if (frame.kind === 'left') {
-        insertions.push({ index, text: '\\right.' });
-        delimiters = true;
-      } else if (frame.kind === 'brace') {
-        insertions.push({ index, text: '}' });
-        braces = true;
-      }
-    }
+export function balanceLeftRight(latex: string): string {
+  const tokens = tokenize(latex);
+  const out: string[] = [];
+  const frames: Frame[] = [{ start: 0, open: 0, kind: 'top' }];
+  const closeFrame = () => {
+    const frame = frames[frames.length - 1];
+    for (; frame.open > 0; frame.open--) out.push('\\right.');
   };
-  /** The innermost frame that is not a `\left`, where rows and cells are counted. */
-  const container = () => {
-    let depth = stack.length - 1;
-    while (stack[depth].kind === 'left') depth--;
-    return depth;
-  };
-  const findLast = (kind: Frame['kind']) => {
-    let depth = stack.length - 1;
-    while (depth >= 0 && stack[depth].kind !== kind) depth--;
-    return depth;
-  };
-
   let index = 0;
-  while (index < latex.length) {
-    const character = latex[index];
-    if (character === '{') {
-      stack.push({ kind: 'brace', start: index + 1 });
-      index++;
-    } else if (character === '}') {
-      const depth = container();
-      // A stray closing brace is not ours to repair.
-      if (stack[depth].kind === 'brace') {
-        closeTo(depth, index);
-        stack.pop();
-      }
-      index++;
-    } else if (character === '&') {
-      const depth = container();
-      if (stack[depth].kind === 'environment') {
-        closeTo(depth, index);
-        stack[depth].start = index + 1;
-      }
-      index++;
-    } else if (character === '\\') {
-      const name = controlSequenceAt(latex, index) ?? '\\';
-      const after = index + name.length;
-      if (name === '\\left') {
-        stack.push({ kind: 'left', start: after });
-      } else if (name === '\\right') {
-        const top = stack[stack.length - 1];
-        if (top.kind === 'left') stack.pop();
-        else {
-          insertions.push({ index: top.start, text: '\\left.' });
-          delimiters = true;
+  while (index < tokens.length) {
+    const token = tokens[index];
+    if ((token === '\\begin' || token === '\\end') && tokens[index + 1] === '{') {
+      let end = groupEnd(tokens, index + 1);
+      const name = tokens.slice(index + 2, end - 1).join('');
+      if (token === '\\begin') {
+        if (SPEC_ENVIRONMENTS.has(name) && tokens[end] === '{') end = groupEnd(tokens, end);
+        out.push(...tokens.slice(index, end));
+        frames.push({ start: out.length, open: 0, kind: 'environment' });
+      } else {
+        if (frames[frames.length - 1].kind === 'environment') {
+          closeFrame();
+          frames.pop();
         }
-      } else if (name === '\\\\') {
-        const depth = container();
-        closeTo(depth, index);
-        ROW_SKIP.lastIndex = after;
-        stack[depth].start = ROW_SKIP.exec(latex) ? ROW_SKIP.lastIndex : after;
-      } else if (name === '\\begin' || name === '\\end') {
-        const environment = /^\{([A-Za-z]+\*?)\}/.exec(latex.slice(after));
-        if (environment) {
-          let end = after + environment[0].length;
-          if (name === '\\begin') {
-            if (ARGUMENT_ENVIRONMENTS.has(environment[1])) {
-              const argument = groupEnd(latex, skipSpaces(latex, end));
-              if (argument > 0) end = argument;
-            }
-            stack.push({ kind: 'environment', start: end });
-          } else {
-            const depth = findLast('environment');
-            if (depth >= 0) {
-              closeTo(depth, index);
-              stack.pop();
-            }
-          }
-          index = end;
-          continue;
-        }
+        out.push(...tokens.slice(index, end));
       }
-      index = after;
-    } else {
-      index++;
+      index = end;
+      continue;
     }
+    const frame = frames[frames.length - 1];
+    if (token === '{') {
+      out.push(token);
+      frames.push({ start: out.length, open: 0, kind: 'brace' });
+    } else if (token === '}') {
+      if (frame.kind === 'brace') {
+        closeFrame();
+        frames.pop();
+      }
+      out.push(token);
+    } else if (token === '&' || token === '\\\\') {
+      closeFrame();
+      out.push(token);
+      frame.start = out.length;
+    } else if (token === '\\left') {
+      frame.open++;
+      out.push(token);
+    } else if (token === '\\right') {
+      if (frame.open > 0) frame.open--;
+      // Unmatched: open it at the start of its group or cell.
+      else out.splice(frame.start, 0, '\\left.');
+      out.push(token);
+    } else {
+      out.push(token);
+    }
+    index++;
   }
-  closeTo(0, latex.length);
-  if (insertions.length === 0) return { latex, delimiters, braces };
-  // Insert from the end so earlier positions stay valid; ties keep the order they were made in.
-  const ordered = insertions
-    .map((insertion, order) => ({ ...insertion, order }))
-    .sort((a, b) => a.index - b.index || a.order - b.order);
-  let result = '';
-  let position = 0;
-  for (const insertion of ordered) {
-    result += latex.slice(position, insertion.index) + insertion.text;
-    position = insertion.index;
+  while (frames.length > 0) {
+    closeFrame();
+    frames.pop();
   }
-  return { latex: result + latex.slice(position), delimiters, braces };
+  return out.join('');
 }
 
 /**
- * Return the formula as it is when KaTeX renders it. Otherwise apply the fixes one after the
- * other and return the first result that renders. A formula no fix rescues is returned
- * unchanged, so the user sees what the model wrote.
+ * `close_open`: braces and environments left open at the end are closed, innermost first (an
+ * output cut by the loop guard or the token limit).
+ */
+export function closeOpen(latex: string): string {
+  const tokens = tokenize(latex);
+  const stack: string[] = [];
+  tokens.forEach((token, index) => {
+    if (token === '{') {
+      stack.push('}');
+    } else if (token === '}') {
+      if (stack[stack.length - 1] === '}') stack.pop();
+    } else if (token === '\\begin' && index + 2 < tokens.length && tokens[index + 1] === '{') {
+      stack.push(`\\end{${tokens[index + 2]}}`);
+    } else if (token === '\\end' && index + 2 < tokens.length && tokens[index + 1] === '{') {
+      const wanted = `\\end{${tokens[index + 2]}}`;
+      // Whatever was opened inside the environment and left open goes with it.
+      if (stack.includes(wanted)) stack.length = stack.lastIndexOf(wanted);
+    }
+  });
+  return latex + stack.reverse().join('');
+}
+
+const STEPS: readonly (readonly [Screen2texRepair, (latex: string) => string])[] = [
+  ['text_accents', textAccents],
+  ['split_to_aligned', splitToAligned],
+  ['balance_left_right', balanceLeftRight],
+  ['close_open', closeOpen],
+];
+
+/**
+ * `repair`, after the check it is meant to follow: a formula KaTeX renders is returned as it
+ * is. Otherwise the steps are applied one after the other, each on the result of the last, and
+ * the first result that renders is returned with the steps that changed it. A formula no step
+ * rescues is returned unchanged, so the user sees what the model wrote.
  */
 export function repairScreen2texLatex(
   latex: string,
   renders: (latex: string) => boolean = rendersInKatex,
 ): { latex: string; repairs: Screen2texRepair[] } {
-  if (!latex.trim() || renders(latex)) return { latex, repairs: [] };
-  const repairs: Screen2texRepair[] = [];
+  if (renders(latex)) return { latex, repairs: [] };
   let current = latex;
-  const steps: (() => [string, Screen2texRepair[]])[] = [
-    () => [replaceTextAccents(current), ['accents']],
-    () => [replaceSplit(current), ['split']],
-    () => {
-      const balanced = balanceGroups(current);
-      return [
-        balanced.latex,
-        [
-          ...(balanced.delimiters ? (['delimiters'] as const) : []),
-          ...(balanced.braces ? (['braces'] as const) : []),
-        ],
-      ];
-    },
-  ];
-  for (const step of steps) {
-    const [next, names] = step();
+  const repairs: Screen2texRepair[] = [];
+  for (const [name, step] of STEPS) {
+    const next = step(current);
     if (next === current) continue;
     current = next;
-    repairs.push(...names);
+    repairs.push(name);
     if (renders(current)) return { latex: current, repairs };
   }
   return { latex, repairs: [] };

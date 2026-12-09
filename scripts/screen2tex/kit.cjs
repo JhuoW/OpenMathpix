@@ -72,19 +72,11 @@ function verifyModel(modelDir) {
   }
 }
 
-const IMAGE_KEYS = [
-  'image',
-  'image_path',
-  'image_file',
-  'img',
-  'path',
-  'file',
-  'filename',
-  'file_name',
-  'name',
-];
-const ID_KEYS = ['id', 'item_id', 'uid', 'key', 'name'];
-const EXTENSIONS = ['', '.png', '.jpg', '.jpeg', '.PNG', '.JPG', '.JPEG'];
+function imageFormat(bytes) {
+  if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'png';
+  if (bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) return 'jpeg';
+  return undefined;
+}
 
 function isFile(file) {
   try {
@@ -94,44 +86,19 @@ function isFile(file) {
   }
 }
 
-function imageFormat(bytes) {
-  if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'png';
-  if (bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))) return 'jpeg';
-  return undefined;
-}
-
-/** The image of one item: named by `imageKey`, or by the first usual key that leads to a file. */
-function imageFile(kitDir, row, imageKey) {
-  const images = path.join(kitDir, 'images');
-  for (const key of imageKey ? [imageKey] : [...IMAGE_KEYS, ...ID_KEYS]) {
-    const value = row[key];
-    if ((typeof value !== 'string' && typeof value !== 'number') || value === '') continue;
-    const name = String(value);
-    for (const extension of EXTENSIONS) {
-      // A path may be relative to the kit or to images/, or absolute on the machine that made it.
-      for (const candidate of [
-        path.resolve(kitDir, name + extension),
-        path.join(images, name + extension),
-        path.join(images, path.basename(name.replace(/\\/g, '/')) + extension),
-      ]) {
-        if (isFile(candidate)) return candidate;
-      }
-    }
-  }
-  const keys = Object.keys(row).join(', ');
-  throw new Error(
-    imageKey
-      ? `Item key "${imageKey}" names no file under ${kitDir} (item keys: ${keys}).`
-      : `No image found for an item of ${kitDir} (item keys: ${keys}). Name the key with --image-key.`,
-  );
-}
+// The three kinds of images the kit's report tells apart (its `group/domain`): screenshots of
+// typeset and of handwritten formulas, and phone photos of handwritten ones.
+const GROUPS = ['typeset', 'handwritten', 'photos'];
+const BUCKETS = ['<=20', '21-60', '61-150', '>150'];
 
 /**
- * Read items.jsonl and every image into memory. Each item gets `id`, `file`, `name` (its path
- * inside the kit), `format` ('png' or 'jpeg', from the file's first bytes), `bytes`,
- * `reference` (its reference_output) and `row` (the parsed line).
+ * Read items.jsonl of latency_kit_v1 and every image into memory. A line has `id`, `file` (the
+ * image's path inside the kit), `group` ("screens" or "photos"), `domain` ("typeset" or
+ * "handwritten"), `bucket` (the formula's length class) and `reference_output`. Each item gets
+ * `id`, `name` (that path), `format` ('png' or 'jpeg', from the file's first bytes), `bytes`,
+ * `reference`, `group` (one of GROUPS), `domain` and `bucket`.
  */
-function readKit(kitDir, { imageKey, limit } = {}) {
+function readKit(kitDir, { limit } = {}) {
   const itemsFile = path.join(kitDir, 'items.jsonl');
   let text;
   try {
@@ -144,103 +111,71 @@ function readKit(kitDir, { imageKey, limit } = {}) {
   for (let line = 0; line < lines.length; line++) {
     if (!lines[line].trim()) continue;
     if (limit !== undefined && items.length >= limit) break;
+    const where = `${itemsFile} line ${line + 1}`;
     let row;
     try {
       row = JSON.parse(lines[line]);
     } catch {
-      throw new Error(`${itemsFile} line ${line + 1} is not JSON.`);
+      throw new Error(`${where} is not JSON.`);
     }
-    if (!row || typeof row !== 'object' || typeof row.reference_output !== 'string') {
-      throw new Error(`${itemsFile} line ${line + 1} has no reference_output string.`);
+    if (!row || typeof row !== 'object') throw new Error(`${where} is not an item.`);
+    for (const key of ['id', 'file', 'reference_output']) {
+      if (typeof row[key] !== 'string') throw new Error(`${where} has no ${key} string.`);
     }
-    const file = imageFile(kitDir, row, imageKey);
+    if (!['screens', 'photos'].includes(row.group)) {
+      throw new Error(
+        `${where}: group is ${JSON.stringify(row.group)}, not "screens" or "photos".`,
+      );
+    }
+    if (!['typeset', 'handwritten'].includes(row.domain)) {
+      throw new Error(
+        `${where}: domain is ${JSON.stringify(row.domain)}, not "typeset" or "handwritten".`,
+      );
+    }
+    const file = path.resolve(kitDir, row.file);
+    const inside = path.relative(kitDir, file);
+    if (!inside || inside.startsWith('..') || path.isAbsolute(inside) || !isFile(file)) {
+      throw new Error(`${where}: ${JSON.stringify(row.file)} is not a file of the kit.`);
+    }
     const bytes = fs.readFileSync(file);
     const format = imageFormat(bytes);
     if (!format) throw new Error(`${file} is neither a PNG nor a JPEG image.`);
-    const name = path.relative(kitDir, file).replace(/\\/g, '/');
-    const id = ID_KEYS.map((key) => row[key]).find((value) => value !== undefined && value !== '');
     items.push({
-      id: String(id ?? name),
-      file,
-      name,
+      id: row.id,
+      name: inside.replace(/\\/g, '/'),
       format,
       bytes,
       reference: row.reference_output,
-      row,
+      group: row.group === 'photos' ? 'photos' : row.domain,
+      domain: row.domain,
+      bucket: typeof row.bucket === 'string' ? row.bucket : undefined,
     });
   }
   if (items.length === 0) throw new Error(`${itemsFile} has no items.`);
   return items;
 }
 
-const GROUP_KEYS = [
-  'group',
-  'category',
-  'kind',
-  'type',
-  'style',
-  'subset',
-  'source',
-  'split',
-  'domain',
-  'bucket',
-  'tag',
-  'label',
-  'dataset',
-  'origin',
-  'modality',
-];
-const GROUPS = ['typeset', 'handwritten', 'photo'];
-const GROUP_PATTERNS = {
-  photo: /photo|camera|phone/i,
-  handwritten: /hand|(?<![a-z0-9])hw(?![a-z])|crohme|hme100k|mathwriting/i,
-  typeset: /type|print|render|synth|screen|latex|pdf|arxiv/i,
-};
-
-/** A JPEG is a photo; a PNG is what its label says, tried as photo, handwritten, then typeset. */
-function groupOf(label, format, patterns = GROUP_PATTERNS) {
-  if (format === 'jpeg') return 'photo';
-  if (typeof label !== 'string') return undefined;
-  return ['photo', 'handwritten', 'typeset'].find((group) => patterns[group].test(label));
-}
-
 /**
- * Set `group` on every item from the item key `groupKey`. Without a key, use the first usual
- * key, then the image path, that sorts every item and finds both typeset and handwritten ones.
- * Returns the name of what was used.
+ * The outputs of another run of the Python runtime, by item id: a report written by the kit's
+ * run_latency.py (its `outputs`), or a JSON object of id and string.
  */
-function assignGroups(items, { groupKey, patterns = GROUP_PATTERNS } = {}) {
-  const labels = (key) => (item) => (key === undefined ? item.name : item.row[key]);
-  const sort = (label) => items.map((item) => groupOf(label(item), item.format, patterns));
-  const sources = groupKey ? [groupKey] : [...GROUP_KEYS, undefined];
-  for (const key of sources) {
-    const groups = sort(labels(key));
-    const complete = groups.every(Boolean);
-    if (groupKey && !complete) {
-      const unsorted = new Set(
-        items.filter((_, index) => !groups[index]).map((item) => JSON.stringify(item.row[key])),
-      );
-      throw new Error(
-        `Item key "${key}" has values that are neither typeset nor handwritten: ` +
-          `${[...unsorted].slice(0, 12).join(', ')}. Describe them with --typeset or --handwritten.`,
-      );
-    }
-    if (complete && (groupKey || (groups.includes('typeset') && groups.includes('handwritten')))) {
-      items.forEach((item, index) => (item.group = groups[index]));
-      return key ?? 'the image path';
-    }
+function readOutputs(file) {
+  let report;
+  try {
+    report = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    throw new Error(`${file} cannot be read as JSON.`);
   }
-  const seen = [];
-  for (const key of Object.keys(items[0].row)) {
-    if (key === 'reference_output') continue;
-    const values = new Set(items.map((item) => JSON.stringify(item.row[key])));
-    if (values.size <= 12) seen.push(`  ${key}: ${[...values].join(', ')}`);
+  const outputs = report && typeof report.outputs === 'object' ? report.outputs : report;
+  if (
+    !outputs ||
+    typeof outputs !== 'object' ||
+    Array.isArray(outputs) ||
+    !Object.values(outputs).every((value) => typeof value === 'string')
+  ) {
+    throw new Error(`${file} has no outputs: an object of item id and LaTeX string.`);
   }
-  throw new Error(
-    'Cannot tell typeset from handwritten items. Name the item key with --group-key, and if its ' +
-      'values are unusual describe them with --typeset REGEX and --handwritten REGEX.\n' +
-      `Item keys with few values:\n${seen.join('\n') || '  (none)'}`,
-  );
+  return new Map(Object.entries(outputs));
 }
 
 /** Start the built worker with the screen2tex engine, as the app does, over Node messaging. */
@@ -449,17 +384,16 @@ function run(main, usage) {
 }
 
 module.exports = {
+  BUCKETS,
   GROUPS,
-  GROUP_PATTERNS,
   MODEL_FILES,
   REVISION,
   UsageError,
-  assignGroups,
-  groupOf,
   imageFormat,
   percentile,
   readKit,
   readOptions,
+  readOutputs,
   run,
   sha256,
   startWorker,

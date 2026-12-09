@@ -91,12 +91,14 @@ The license follows from the training data: CROHME (CC BY-NC-SA 3.0) and MathWri
 released by TAL for non-commercial use.
 
 The files are not bundled with OpenMathpix and are not modified. The preprocessing,
-decoding, detokenization and output repair in `src/services/screen2tex-*.ts` are a
-TypeScript implementation of the steps the model card describes.
+decoding, loop guard, detokenization and output repair in `src/services/screen2tex-*.ts`
+are a TypeScript port of the model's Python runtime by the same author
+(`s2t/student/preprocess.py`, `s2t/student/tokenizer.py`, `s2t/runtime/student_onnx.py`,
+`s2t/runtime/guard.py` and `s2t/runtime/katex_repair.py`).
 
 ## Pillow
 
-Source: https://github.com/python-pillow/Pillow (version 11.1.0)
+Source: https://github.com/python-pillow/Pillow (version 13.0.0)
 
 `src/services/pillow-resample.ts` is a TypeScript port of the 8-bit grayscale paths of
 `src/libImaging/Resample.c` (bilinear resizing), `src/libImaging/Reduce.c` and the
@@ -111,7 +113,7 @@ The Python Imaging Library (PIL) is
 
 Pillow is the friendly PIL fork. It is
 
-    Copyright © 2010 by Jeffrey A. Clark and contributors
+    Copyright © 2010 by Jeffrey 'Alex' Clark and contributors
 
 Like PIL, Pillow is licensed under the open source MIT-CMU License:
 

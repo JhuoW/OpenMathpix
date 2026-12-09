@@ -1,45 +1,17 @@
 import * as ort from 'onnxruntime-node';
+import { SCREEN2TEX_GUARD_MIN_SPAN, type Screen2texGuardTrip } from './screen2tex-guard';
 import { SCREEN2TEX_BOS, SCREEN2TEX_EOS } from './screen2tex-tokenizer';
 
-// Greedy decoding with the multi-token heads and the loop guard of the screen2tex student, the
-// counterparts of ids_mtp in s2t/runtime/student_onnx.py and of s2t/runtime/guard.py. They
-// follow the model card. "UNVERIFIED" marks what the card leaves open and has not been
-// compared with the Python reference.
+// Multi-token greedy decoding of the screen2tex student: a port of OnnxStudent.ids_mtp in
+// s2t/runtime/student_onnx.py. The decoder has extra heads that propose the tokens after the
+// next one. Each run feeds the last token with those proposals; the proposals that equal the
+// main head's choices are accepted, so the output is that of decoding one token at a time, in
+// fewer runs.
 
-const GUARD_FIRST_CHECK = 128;
-const GUARD_INTERVAL = 32;
-const GUARD_MAX_UNIT = 32;
-const GUARD_MIN_REPEATS = 4;
-const GUARD_MIN_SPAN = 256;
-const GUARD_SPACING_RUN = 16;
-
-/**
- * True when the output has run into a loop: it ends with a unit of at most 32 tokens repeated
- * at least 4 times over at least 256 tokens, or with 16 spacing commands in a row.
- * UNVERIFIED: both are looked for at the end of the output only.
- */
-export function isLooping(
-  tokens: readonly number[],
-  isSpacing: (token: number) => boolean,
-): boolean {
-  const length = tokens.length;
-  let spacing = 0;
-  while (spacing < length && isSpacing(tokens[length - 1 - spacing])) spacing++;
-  if (spacing >= GUARD_SPACING_RUN) return true;
-  for (let unit = 1; unit <= GUARD_MAX_UNIT; unit++) {
-    // Every token that equals the one a unit earlier extends the repetition by one.
-    let span = unit;
-    while (span < length && tokens[length - 1 - span] === tokens[length - 1 - span + unit]) span++;
-    const repeats = Math.floor(span / unit);
-    if (repeats >= GUARD_MIN_REPEATS && repeats * unit >= GUARD_MIN_SPAN) return true;
-  }
-  return false;
-}
-
-/** The guard looks once the output has 128 tokens, then every 32 tokens. */
-export function loopGuardDue(length: number): boolean {
-  return length >= GUARD_FIRST_CHECK && length % GUARD_INTERVAL === 0;
-}
+// The guard looks once the output could hold a loop (half its minimum span, since student and
+// metric tokens differ in count), then every 32 tokens.
+const GUARD_FIRST_CHECK = SCREEN2TEX_GUARD_MIN_SPAN / 2;
+const GUARD_EVERY = 32;
 
 export interface Screen2texDecoderSession {
   run(feeds: Record<string, ort.Tensor>): Promise<Record<string, ort.Tensor>>;
@@ -59,22 +31,20 @@ export interface Screen2texDecoderShape {
 export interface Screen2texDecodeOptions {
   /** At most `maxLength - 1`. */
   maxTokens: number;
-  isSpacing: (token: number) => boolean;
+  /** The loop guard, given the output so far; a trip ends decoding. */
+  guard?: (tokens: readonly number[]) => Screen2texGuardTrip | undefined;
   /** Called before each decoder run; throws to abandon the recognition. */
   checkTimeout?: () => void;
-  /** False decodes one token per run, the plain greedy decoding the proposals must reproduce. */
-  useProposals?: boolean;
 }
 
 export interface Screen2texDecoded {
   tokens: number[];
-  /** Why decoding ended: `<eos>`, the loop guard, or the token limit. */
-  stop: 'eos' | 'loop' | 'length';
-  /** Sum of log probabilities of the chosen tokens, including `<eos>` when it ended the output. */
-  logProbability: number;
-  /** Number of probabilities in `logProbability`. */
-  scored: number;
-  lowestProbability: number;
+  /** True when the output ended with `<eos>`. */
+  finished: boolean;
+  /** The guard's trip when it ended decoding; its text replaces the decoded tokens. */
+  guard?: Screen2texGuardTrip;
+  /** Log probability of each output token, and of `<eos>` last when the output ended with it. */
+  logProbabilities: number[];
   decoderRuns: number;
 }
 
@@ -102,15 +72,6 @@ function trimCache(tensor: ort.Tensor, length: number): ort.Tensor {
   return new ort.Tensor('float32', data, [1, heads, length, size]);
 }
 
-/**
- * Greedy decoding from `<bos>`. Each run feeds the last token together with the tokens proposed
- * for the positions after it. The proposals that equal the greedy choices are kept, the next
- * greedy token is added, and the cache is trimmed to the accepted tokens, so the result is that
- * of decoding one token at a time, in fewer runs.
- * UNVERIFIED: the first run feeds `<bos>` alone, and proposals that would pass the last
- * position are left out. The weights are quantized per run, so a different grouping of tokens
- * into runs can change a nearly tied choice.
- */
 export async function decodeScreen2tex(
   session: Screen2texDecoderSession,
   cross: Readonly<Record<string, ort.Tensor>>,
@@ -118,33 +79,32 @@ export async function decodeScreen2tex(
   options: Screen2texDecodeOptions,
 ): Promise<Screen2texDecoded> {
   const { layers, heads, headSize, vocabularySize, maxLength, proposals: proposalCount } = shape;
-  const { maxTokens, isSpacing, checkTimeout, useProposals = true } = options;
-  if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens >= maxLength) {
+  const { maxTokens: limit, guard, checkTimeout } = options;
+  if (!Number.isInteger(limit) || limit < 1 || limit >= maxLength) {
     throw new RangeError(`maxTokens must be an integer between 1 and ${maxLength - 1}.`);
   }
   const cacheNames = Array.from({ length: layers }, (_, layer) => [
     `k${layer}`,
     `v${layer}`,
   ]).flat();
-  const tokens: number[] = [];
-  let stop: Screen2texDecoded['stop'] | undefined;
-  let logProbability = 0;
-  let scored = 0;
-  let lowestProbability = 1;
+  let tokens: number[] = [];
+  let logProbabilities: number[] = [];
+  let finished = false;
+  let trip: Screen2texGuardTrip | undefined;
+  let nextGuardCheck = GUARD_FIRST_CHECK;
   let decoderRuns = 0;
   // The run's input: the last token, then the proposals for the positions after it.
-  let feed = [SCREEN2TEX_BOS];
-  // Tokens the cache holds: `<bos>` and the output, except the last token.
+  let block = [SCREEN2TEX_BOS];
+  // Positions the cache holds: `<bos>` and the output, except the last token.
   let cached = 0;
   let past: Record<string, ort.Tensor> = {};
   for (const name of cacheNames) {
     past[`past_${name}`] = new ort.Tensor('float32', new Float32Array(0), [1, heads, 0, headSize]);
   }
   try {
-    while (!stop) {
+    while (tokens.length < limit) {
       checkTimeout?.();
-      if (cached + feed.length > maxLength) feed = feed.slice(0, maxLength - cached);
-      const ids = new ort.Tensor('int64', BigInt64Array.from(feed, BigInt), [1, feed.length]);
+      const ids = new ort.Tensor('int64', BigInt64Array.from(block, BigInt), [1, block.length]);
       let outputs: Record<string, ort.Tensor>;
       try {
         outputs = await session.run({ ids, ...cross, ...past });
@@ -153,29 +113,30 @@ export async function decodeScreen2tex(
       }
       decoderRuns++;
       const present: Record<string, ort.Tensor> = {};
-      let accepted = 0;
-      let next = -1;
+      // The main head's choices and their log probabilities, up to the first one that is not
+      // the token fed after it.
+      const chosen: number[] = [];
+      const chosenLogProbabilities: number[] = [];
       const proposed: number[] = [];
       try {
         const { logits, proposals } = outputs;
         for (const name of cacheNames) present[`past_${name}`] = outputs[`present_${name}`];
         if (
-          !sameDims(logits, [1, feed.length, vocabularySize]) ||
+          !sameDims(logits, [1, block.length, vocabularySize]) ||
           logits.type !== 'float32' ||
-          !sameDims(proposals, [1, feed.length, proposalCount]) ||
+          !sameDims(proposals, [1, block.length, proposalCount]) ||
           proposals.type !== 'int64' ||
           !cacheNames.every(
             (name) =>
-              sameDims(present[`past_${name}`], [1, heads, cached + feed.length, headSize]) &&
+              sameDims(present[`past_${name}`], [1, heads, cached + block.length, headSize]) &&
               present[`past_${name}`].type === 'float32',
           )
         ) {
           throw new Error(MODEL_ERROR);
         }
         const scores = logits.data as Float32Array;
-        for (;;) {
-          // The greedy token after the fed token at `accepted`, and its softmax probability.
-          const offset = accepted * vocabularySize;
+        for (let position = 0; ; position++) {
+          const offset = position * vocabularySize;
           let token = -1;
           let best = -Infinity;
           for (let candidate = 0; candidate < vocabularySize; candidate++) {
@@ -189,40 +150,19 @@ export async function decodeScreen2tex(
           for (let candidate = 0; candidate < vocabularySize; candidate++) {
             total += Math.exp(scores[offset + candidate] - best);
           }
-          const probability = 1 / total;
-          logProbability += Math.log(probability);
-          scored++;
-          lowestProbability = Math.min(lowestProbability, probability);
-          if (token === SCREEN2TEX_EOS) {
-            stop = 'eos';
-            break;
-          }
-          tokens.push(token);
-          if (loopGuardDue(tokens.length) && isLooping(tokens, isSpacing)) {
-            stop = 'loop';
-            break;
-          }
-          if (tokens.length >= maxTokens) {
-            stop = 'length';
-            break;
-          }
-          if (accepted + 1 < feed.length && feed[accepted + 1] === token) {
-            // The proposal was right, so the output computed after it is valid too.
-            accepted++;
-            continue;
-          }
-          next = token;
-          break;
+          chosen.push(token);
+          chosenLogProbabilities.push(-Math.log(total));
+          // A proposal that equals the choice was right, so the output after it is valid too.
+          if (position + 1 >= block.length || block[position + 1] !== token) break;
         }
-        if (!stop && useProposals) {
-          const data = proposals.data as BigInt64Array;
-          for (let index = 0; index < proposalCount; index++) {
-            const token = Number(data[accepted * proposalCount + index]);
-            if (!Number.isInteger(token) || token < 0 || token >= vocabularySize) {
-              throw new Error(MODEL_ERROR);
-            }
-            proposed.push(token);
+        const last = chosen.length - 1;
+        const data = proposals.data as BigInt64Array;
+        for (let index = 0; index < proposalCount; index++) {
+          const token = Number(data[last * proposalCount + index]);
+          if (!Number.isInteger(token) || token < 0 || token >= vocabularySize) {
+            throw new Error(MODEL_ERROR);
           }
+          proposed.push(token);
         }
       } catch (error) {
         for (const name of cacheNames) outputs[`present_${name}`]?.dispose();
@@ -233,17 +173,35 @@ export async function decodeScreen2tex(
         for (const tensor of Object.values(past)) tensor.dispose();
         past = {};
       }
-      if (stop) {
+      const end = chosen.indexOf(SCREEN2TEX_EOS);
+      if (end >= 0) {
         for (const tensor of Object.values(present)) tensor.dispose();
+        tokens.push(...chosen.slice(0, end));
+        logProbabilities = [
+          ...[...logProbabilities, ...chosenLogProbabilities.slice(0, end)].slice(0, limit),
+          chosenLogProbabilities[end],
+        ];
+        finished = true;
         break;
       }
-      // Keep the cache of the last token and of the accepted proposals only.
-      cached += accepted + 1;
+      tokens.push(...chosen);
+      logProbabilities.push(...chosenLogProbabilities);
+      // Keep the cache of the fed tokens that were accepted.
+      cached += chosen.length;
       for (const [name, tensor] of Object.entries(present)) past[name] = trimCache(tensor, cached);
-      feed = [next, ...proposed];
+      // Proposals past the decoder's last position are left out.
+      block = [chosen[chosen.length - 1], ...proposed].slice(0, maxLength - cached);
+      if (guard && tokens.length >= nextGuardCheck) {
+        nextGuardCheck = tokens.length + GUARD_EVERY;
+        trip = guard(tokens);
+        if (trip) break;
+      }
     }
   } finally {
     for (const tensor of Object.values(past)) tensor.dispose();
   }
-  return { tokens, stop, logProbability, scored, lowestProbability, decoderRuns };
+  // The last run can accept tokens past the limit.
+  tokens = tokens.slice(0, limit);
+  if (!finished) logProbabilities = logProbabilities.slice(0, limit);
+  return { tokens, finished, guard: trip, logProbabilities, decoderRuns };
 }

@@ -1,4 +1,4 @@
-// Bit-exact ports of the Pillow 11 routines that the screen2tex preprocessing depends on, for
+// Bit-exact ports of the Pillow 13 routines that the screen2tex preprocessing depends on, for
 // 8-bit single-channel images: the RGB to L conversion (Convert.c), Image.resize with
 // Resampling.BILINEAR (Resample.c) and Image.reduce (Reduce.c). The model was trained on
 // Pillow's output and one differing pixel can change a token, so these follow the C sources
@@ -118,16 +118,22 @@ function resampleVertical(source: GrayImage, outHeight: number): GrayImage {
 }
 
 /**
- * Image.resize((width, height), Resampling.BILINEAR) on an "L" image: a horizontal pass, then
- * a vertical pass over its 8-bit result. A pass is skipped when that dimension is unchanged.
+ * Image.resize((width, height), Resampling.BILINEAR) on an "L" image: two passes, the second
+ * over the 8-bit result of the first, so their order changes pixels. As Pillow 12 and later,
+ * the vertical pass comes first when the height shrinks by more than twice what the width
+ * does (Pillow 11 always started with the horizontal pass). A pass is skipped when that
+ * dimension is unchanged.
  */
 export function resizeBilinear(source: GrayImage, width: number, height: number): GrayImage {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
     throw new RangeError('The resized image must be at least one pixel in each direction.');
   }
+  const shrink = source.height - height;
+  const horizontalFirst = !(shrink > 0 && shrink > (source.width - width) * 2);
   let result = source;
-  if (width !== source.width) result = resampleHorizontal(result, width);
+  if (horizontalFirst && width !== source.width) result = resampleHorizontal(result, width);
   if (height !== source.height) result = resampleVertical(result, height);
+  if (!horizontalFirst && width !== source.width) result = resampleHorizontal(result, width);
   return result === source ? { ...source, data: source.data.slice() } : result;
 }
 
