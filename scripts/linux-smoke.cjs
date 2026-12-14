@@ -18,9 +18,15 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const compact = (latex) => latex.replace(/\s/g, '');
 const QUADRATIC = 'x=\\frac{-b\\pm\\sqrt{b^{2}-4ac}}{2a}';
 
+// What the run is doing and the app it last started, so a stuck run can say where it is.
+let running = 'starting';
+let latestApp;
+
 // Never let CI wait on a stuck app: give up on the whole run after 20 minutes.
 setTimeout(() => {
-  console.log('::error title=Linux smoke test::The checks did not finish within 20 minutes.');
+  console.log(
+    `::error title=Linux smoke test::The checks did not finish within 20 minutes; still running: ${running}`,
+  );
   process.exit(1);
 }, 20 * 60_000).unref();
 
@@ -34,17 +40,21 @@ function withTimeout(promise, ms, what) {
 }
 
 const results = [];
-async function check(name, action) {
+/** One check. Past its time limit it fails by name, so a call that never returns cannot stall the run. */
+async function check(name, action, limitMs = 5 * 60_000) {
+  running = name;
   try {
-    await action();
+    await withTimeout(action(), limitMs, 'This check');
     results.push({ name, ok: true });
     console.log(`PASS ${name}`);
   } catch (error) {
     results.push({ name, ok: false });
-    const message = String(error && error.stack ? error.stack : error)
+    let message = String(error && error.stack ? error.stack : error)
       .split('\n')
       .slice(0, 4)
       .join(' | ');
+    if (latestApp && String(error && error.message).startsWith('This check did not finish'))
+      message += ` | the app showed ${JSON.stringify(await appState(latestApp))}`;
     console.log(`FAIL ${name}\n  ${message}`);
     console.log(`::error title=Linux smoke test::${name}: ${message.replace(/\r?\n/g, ' ')}`);
   }
@@ -75,6 +85,7 @@ async function launch(profile, args = []) {
     env: profile.env,
     timeout: 60_000,
   });
+  latestApp = app;
   const page = await app.firstWindow();
   page.setDefaultTimeout(30_000);
   await page.waitForFunction(() => Boolean(window.api));
@@ -184,7 +195,9 @@ async function selectOnOverlay(app, bounds) {
         width: bounds.width / display.width,
         height: bounds.height / display.height,
       };
-      await overlay.webContents
+      // The app destroys the overlay as soon as it has the selection, and the result of a script
+      // in a destroyed window never arrives: send the selection without waiting for a result.
+      void overlay.webContents
         .executeJavaScript(`window.api.sendOverlaySelection(${JSON.stringify(region)})`)
         .catch(() => undefined);
       return true;
@@ -206,6 +219,7 @@ async function main() {
 
   // ---------------------------------------------------------------- English desktop
   const english = await desktop('en_US');
+  running = 'starting the app on an English desktop';
   let { app, page } = await launch(english);
   try {
     await check(
@@ -252,21 +266,27 @@ async function main() {
       assert.equal(status.registered, true, JSON.stringify(status));
     });
 
-    await check('MFR-1.5 downloads, verifies and loads with the Linux ONNX Runtime', async () => {
-      // A new profile starts with screen2tex selected; this run exercises MFR-1.5.
-      await page.evaluate(() => window.api.setSettings({ ocrEngine: 'mfr' }));
-      await withTimeout(
-        page.evaluate(() => window.api.downloadMfrModel()),
-        600_000,
-        'Downloading MFR-1.5',
-      );
-      await waitForApp(
-        page,
-        async () => (await window.api.getEngineStatuses()).mfr.state === 'ready',
-        undefined,
-        600_000,
-      );
-    });
+    await check(
+      'MFR-1.5 downloads, verifies and loads with the Linux ONNX Runtime',
+      async () => {
+        // A new profile starts with screen2tex selected; this run exercises MFR-1.5.
+        await page.evaluate(() => window.api.setSettings({ ocrEngine: 'mfr' }));
+        await withTimeout(
+          page.evaluate(() => window.api.downloadMfrModel()),
+          600_000,
+          'Downloading MFR-1.5',
+        );
+        // The download call returns once the model is verified and loaded.
+        await waitForApp(
+          page,
+          async () => (await window.api.getEngineStatuses()).mfr.state === 'ready',
+          undefined,
+          120_000,
+        );
+      },
+      // Longer than the download and the wait together, so their own messages come first.
+      13 * 60_000,
+    );
 
     await check('recognizes a formula image', async () => {
       const result = await page.evaluate((image) => window.api.recognize(image), quadratic);
@@ -380,9 +400,21 @@ async function main() {
           const overlay = BrowserWindow.getAllWindows().find((w) =>
             w.webContents.getURL().includes('overlay.html'),
           );
-          return overlay.webContents.executeJavaScript('window.api.cancelOverlay()');
+          // Cancelling destroys the overlay: do not wait for the script's result (see above).
+          void overlay.webContents
+            .executeJavaScript('window.api.cancelOverlay()')
+            .catch(() => undefined);
         });
         await delay(1000);
+        assert.equal(
+          await app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some(
+              (w) => w.webContents.getURL().includes('overlay.html') && w.isVisible(),
+            ),
+          ),
+          false,
+          'the snip overlay closed',
+        );
         assert.equal(
           await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()),
           false,
@@ -397,6 +429,7 @@ async function main() {
 
   // ---------------------------------------------------------------- Chinese desktop
   const chinese = await desktop('zh_CN');
+  running = 'starting the app on a Chinese desktop';
   ({ app, page } = await launch(chinese));
   try {
     await check('starts in Simplified Chinese on a Chinese desktop', async () => {
@@ -424,9 +457,13 @@ async function main() {
   process.exitCode = failed.length ? 1 : 0;
 }
 
-main().catch((error) => {
-  console.log(
-    `::error title=Linux smoke test::${String(error && error.stack ? error.stack : error).replace(/\r?\n/g, ' ')}`,
-  );
-  process.exitCode = 1;
-});
+main()
+  .catch((error) => {
+    console.log(
+      `::error title=Linux smoke test::${String(error && error.stack ? error.stack : error).replace(/\r?\n/g, ' ')}`,
+    );
+    process.exitCode = 1;
+  })
+  // The checks are over. A leftover handle (a call that never returned, a pipe held by a
+  // process that outlived its app) must not keep this script waiting for the 20 minute limit.
+  .finally(() => setTimeout(() => process.exit(), 5000).unref());
