@@ -15,6 +15,10 @@
 
 ## Features
 
+- 🚀 **New: we have released [screen2tex](https://huggingface.co/wei2hu0/screen2tex-student-104m),
+  a brand-new formula recognition model for screenshots that is more powerful and faster.** It is
+  already built into OpenMathpix as the default model. See the
+  [Technical Report](TR/technical_report.pdf) for model details.
 - **Snip from anything.** PDFs, slides, web pages, videos, scanned notes. Press `Ctrl+Shift+S`, drag
   around a formula, and the LaTeX is already on your clipboard. You can also paste or drop an image.
 - **Private by design.** Recognition runs on your CPU. Your screenshots never leave your computer.
@@ -102,20 +106,20 @@ Cancelled downloads resume where they stopped.
   <img src="image/readme/settings-en.png" alt="Recognition settings with all three local models installed" width="460" />
 </p>
 
-## screen2tex, our own model
+## [screen2tex](https://huggingface.co/wei2hu0/screen2tex-student-104m), our own model
 
 The default model, screen2tex, is our own work. We designed it, built its training data and trained
 it ourselves for one job: turning a formula on screen into LaTeX on an ordinary CPU. How it was
 built, trained and evaluated is described in the [Technical Report](TR/technical_report.pdf).
 
-| Measured inside OpenMathpix                                   | **screen2tex** | **MFR-1.5** | **TexTeller** |
-| ------------------------------------------------------------- | -------------- | ----------- | ------------- |
-| Public benchmark (UniMER-Test sample, 1,188 images)           | **77.6%**      | 66.7%       | 74.7%         |
-| Dark-theme screenshots (60)                                   | 85.0%          | **90.0%**   | 0%            |
-| Whole-screen capture with one formula on it (30)              | **100%**       | 0%          | **100%**      |
-| Equation number left out of a correct result (90 screenshots) | **64.4%**      | 0%          | 0%            |
-| Result compiles with pdfLaTeX as returned (1,200)             | **98.8%**      | 97.8%       | 95.0%         |
-| Median time per formula                                       | **0.12 s**     | 0.41 s      | 0.41 s        |
+| Measured inside OpenMathpix                                   | [**screen2tex**](https://huggingface.co/wei2hu0/screen2tex-student-104m) | **MFR-1.5** | **TexTeller** |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------- | ------------- |
+| Public benchmark (UniMER-Test sample, 1,188 images)           | **77.6%**                                                                | 66.7%       | 74.7%         |
+| Dark-theme screenshots (60)                                   | 85.0%                                                                    | **90.0%**   | 0%            |
+| Whole-screen capture with one formula on it (30)              | **100%**                                                                 | 0%          | **100%**      |
+| Equation number left out of a correct result (90 screenshots) | **64.4%**                                                                | 0%          | 0%            |
+| Result compiles with pdfLaTeX as returned (1,200)             | **98.8%**                                                                | 97.8%       | 95.0%         |
+| Median time per formula                                       | **0.12 s**                                                               | 0.41 s      | 0.41 s        |
 
 screen2tex is the fastest of the three and the only one that handles both dark themes and loose
 selections. A result counts as correct when it renders to the same formula as the reference. Times
