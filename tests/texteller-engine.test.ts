@@ -11,6 +11,7 @@ import { createByteLevelTokenizer } from '../src/services/mfr-tokenizer';
 import {
   TEXTELLER_FILES,
   TEXTELLER_REVISION,
+  textellerDownloadPage,
   textellerFileUrl,
 } from '../src/services/texteller-model';
 
@@ -46,6 +47,15 @@ test('TexTeller pins six files of one revision and maps ONNX files to their remo
     `https://hf-mirror.com/${base}/tokenizer.json?download=true`,
   );
   assert.throws(() => textellerFileUrl({ name: '../other.onnx', size: 1, sha256: '' }), /Unknown/);
+  // The page for a manual download follows the download source, like the files.
+  assert.equal(
+    textellerDownloadPage(),
+    `https://huggingface.co/onnx-community/TexTeller3-ONNX/tree/${TEXTELLER_REVISION}`,
+  );
+  assert.equal(
+    textellerDownloadPage('hf-mirror'),
+    `https://hf-mirror.com/onnx-community/TexTeller3-ONNX/tree/${TEXTELLER_REVISION}`,
+  );
   const total = TEXTELLER_FILES.reduce((sum, file) => sum + file.size, 0);
   assert.ok(total > 300_000_000 && total < 330_000_000, 'the UI states about 320 MB');
 });

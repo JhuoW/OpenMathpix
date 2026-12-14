@@ -24,8 +24,8 @@ import {
 } from './db';
 import { createThumbnail } from './capture';
 import { localModels } from './mfr';
-import { TEXTELLER_DOWNLOAD_PAGE } from '../services/texteller-model';
-import { SCREEN2TEX_DOWNLOAD_PAGE } from '../services/screen2tex-model';
+import { textellerDownloadPage } from '../services/texteller-model';
+import { screen2texDownloadPage } from '../services/screen2tex-model';
 import { getEngineStatuses, cloudEngineStatus } from './engine-status';
 import { MFR_REVISION, MODEL_HOSTS } from '../services/mfr-model';
 import { MFR_TEST_IMAGE } from '../shared/mfr-test-image';
@@ -260,8 +260,8 @@ export function registerIpcHandlers(
         engine === 'mfr'
           ? `${MODEL_HOSTS[getSettings().modelSource]}/breezedeus/pix2text-mfr-1.5/tree/${MFR_REVISION}`
           : engine === 'screen2tex'
-            ? SCREEN2TEX_DOWNLOAD_PAGE
-            : TEXTELLER_DOWNLOAD_PAGE,
+            ? screen2texDownloadPage(getSettings().modelSource)
+            : textellerDownloadPage(getSettings().modelSource),
       ),
     );
   }

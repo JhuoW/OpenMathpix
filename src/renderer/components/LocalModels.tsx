@@ -43,7 +43,8 @@ export default function LocalModels({
   const mfr = useLocalModel('mfr');
   const texteller = useLocalModel('texteller');
   const screen2tex = useLocalModel('screen2tex');
-  const models = [mfr, texteller, screen2tex];
+  // The same order as the engine list in Settings: the recommended model first.
+  const models = [screen2tex, mfr, texteller];
   const selectedModel = models.find((model) => model.engine === selected);
   const settings = useAppStore((state) => state.settings);
   const modelSource =

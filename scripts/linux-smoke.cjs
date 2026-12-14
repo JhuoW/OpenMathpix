@@ -253,6 +253,8 @@ async function main() {
     });
 
     await check('MFR-1.5 downloads, verifies and loads with the Linux ONNX Runtime', async () => {
+      // A new profile starts with screen2tex selected; this run exercises MFR-1.5.
+      await page.evaluate(() => window.api.setSettings({ ocrEngine: 'mfr' }));
       await withTimeout(
         page.evaluate(() => window.api.downloadMfrModel()),
         600_000,

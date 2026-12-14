@@ -66,9 +66,9 @@ const chinese = {
     '已有模型文件，或想使用 PaddleOCR 云端 API？',
   'Also available from the View → Language menu.': '也可通过“视图 → 语言”菜单切换。',
   'Best for long, multi-line and complex formulas.': '最适合长公式、多行公式和复杂公式。',
-  Handwriting: '支持手写',
-  'Smallest download. Reads printed and handwritten formulas. Non-commercial use only.':
-    '下载体积最小，可识别印刷体和手写公式。仅限非商业使用。',
+  'Smallest download': '体积最小',
+  'Fast and accurate on printed formulas; also reads handwriting.':
+    '速度快，印刷体公式识别准确，也能识别手写公式。',
   'Change {model} storage location': '更改 {model} 的存储位置',
   'Checking and loading {model}...': '正在检查并加载 {model}…',
   'Choose a model': '选择模型',
@@ -132,8 +132,8 @@ const chinese = {
   'Model disconnected. Switched to {model}.': '已断开模型，已切换到 {model}。',
   'Most accurate offline model for long and complex formulas':
     '最准确的离线模型，擅长长公式和复杂公式',
-  'Small offline model for printed and handwritten formulas (non-commercial use only)':
-    '小巧的离线模型，可识别印刷体和手写公式（仅限非商业使用）',
+  'Fast offline model for printed and handwritten formulas':
+    '快速的离线模型，可识别印刷体和手写公式',
   'Downloading {model}...': '正在下载 {model}…',
   '{model} is ready': '{model} 已就绪',
   '{model} model download': '{model} 模型下载进度',

@@ -27,6 +27,7 @@ const kit = loadScript('./scripts/screen2tex/kit.cjs') as {
   wholeNumber(value: unknown, name: string, minimum: number): number;
   verifyModel(modelDir: string): void;
   readKit(kitDir: string, options?: { limit?: number }): KitItem[];
+  readReference(file: string): { outputs: Map<string, string>; repair?: boolean };
   readOutputs(file: string): Map<string, string>;
   percentile(values: number[], percent: number): number;
   summarize(values: number[]): Record<'calls' | 'p50' | 'p95' | 'p99' | 'mean' | 'max', number>;
@@ -56,7 +57,7 @@ function makeKit(t: TestContext, images: Record<string, Buffer>, rows: unknown[]
   return directory;
 }
 
-/** A line of latency_kit_v1's items.jsonl. */
+/** A line of latency_kit_v2's items.jsonl. */
 const row = (id: string, file: string, group: string, domain: string, reference: string) => ({
   id,
   group,
@@ -182,7 +183,7 @@ test('the outputs of another run are read from a report of the kit or a plain ob
     return file;
   };
   // run_latency.py writes its outputs next to the timings.
-  const report = write('report.json', { kit: 'latency_kit_v1', outputs: { a: 'x=1', b: '' } });
+  const report = write('report.json', { kit: 'latency_kit_v2', outputs: { a: 'x=1', b: '' } });
   assert.deepEqual(
     [...kit.readOutputs(report)],
     [
@@ -193,6 +194,19 @@ test('the outputs of another run are read from a report of the kit or a plain ob
   assert.deepEqual(
     [...kit.readOutputs(write('plain.json', { a: String.raw`\frac{1}{2}` }))],
     [['a', String.raw`\frac{1}{2}`]],
+  );
+  // A report records whether its outputs went through the KaTeX repair; parity.cjs compares
+  // the worker's string of the same stage. A plain object, or a report without it, does not say.
+  for (const repair of [true, false]) {
+    const file = write(`repair-${repair}.json`, { settings: { repair }, outputs: { a: 'x' } });
+    assert.equal(kit.readReference(file).repair, repair);
+    assert.deepEqual([...kit.readReference(file).outputs], [['a', 'x']]);
+  }
+  assert.equal(kit.readReference(report).repair, undefined);
+  assert.equal(kit.readReference(write('plain-repair.json', { a: 'x' })).repair, undefined);
+  assert.equal(
+    kit.readReference(write('odd.json', { settings: { repair: 'yes' }, outputs: {} })).repair,
+    undefined,
   );
   assert.throws(() => kit.readOutputs(write('broken.json', '{')), /cannot be read as JSON/);
   assert.throws(() => kit.readOutputs(path.join(directory, 'none.json')), /cannot be read as JSON/);

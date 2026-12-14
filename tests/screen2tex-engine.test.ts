@@ -15,6 +15,7 @@ import {
   SCREEN2TEX_DOWNLOAD_PAGE,
   SCREEN2TEX_FILES,
   SCREEN2TEX_REVISION,
+  screen2texDownloadPage,
   screen2texFileUrl,
 } from '../src/services/screen2tex-model';
 import {
@@ -36,22 +37,22 @@ import {
 import { createScreen2texTokenizer } from '../src/services/screen2tex-tokenizer';
 
 test('screen2tex pins four files of one revision on both download hosts', () => {
-  assert.equal(SCREEN2TEX_REVISION, '7f2e73044ef2d8cc642a85ff9288bf97fd02454a');
+  assert.equal(SCREEN2TEX_REVISION, '3319cbf24023f005d076999c6cc39e9e6ab71a3a');
   assert.deepEqual(SCREEN2TEX_FILES, [
     {
       name: 'encoder.int8.onnx',
-      size: 27070902,
-      sha256: '06e0ee87faf854ce481cca171353e48dd4f9252ead10e8bda4af4c6da57adc1a',
+      size: 117564211,
+      sha256: '171d2c05206d54c70c47294932f1c15b8adfaa053d176f4f2701a43e1805dfe2',
     },
     {
       name: 'decoder_mtp.int8.onnx',
-      size: 12318954,
-      sha256: 'f2e57008ba12886e351f5aedb898328be4362c647b700bc2edae508196c7dffd',
+      size: 53182770,
+      sha256: 'fc5e230ece387f1dda77318e16976d162addfdedb7c985b67a4dbe07b23e501b',
     },
     {
       name: 'student_onnx.json',
-      size: 303,
-      sha256: '5785dc276814ff0cc1e4e7fba6a26fa84593739db54408505457a2dc6cbfabb4',
+      size: 304,
+      sha256: '138d67e557027c51d80541426202a3dae586f767a05ccbbff09186286c8c78dc',
     },
     {
       name: 'vocab.json',
@@ -59,7 +60,7 @@ test('screen2tex pins four files of one revision on both download hosts', () => 
       sha256: '73dc7da16695f2f4d959ef5cb7e684946af61af6f3c65613e191144775d77cbe',
     },
   ]);
-  const base = `wei2hu0/screen2tex-student/resolve/${SCREEN2TEX_REVISION}`;
+  const base = `wei2hu0/screen2tex-student-104m/resolve/${SCREEN2TEX_REVISION}`;
   assert.equal(
     screen2texFileUrl(SCREEN2TEX_FILES[0]),
     `https://huggingface.co/${base}/encoder.int8.onnx?download=true`,
@@ -71,10 +72,16 @@ test('screen2tex pins four files of one revision on both download hosts', () => 
   assert.throws(() => screen2texFileUrl({ name: '../other.onnx', size: 1, sha256: '' }), /Unknown/);
   assert.equal(
     SCREEN2TEX_DOWNLOAD_PAGE,
-    `https://huggingface.co/wei2hu0/screen2tex-student/tree/${SCREEN2TEX_REVISION}`,
+    `https://huggingface.co/wei2hu0/screen2tex-student-104m/tree/${SCREEN2TEX_REVISION}`,
+  );
+  // The page for a manual download follows the download source, like the files.
+  assert.equal(screen2texDownloadPage(), SCREEN2TEX_DOWNLOAD_PAGE);
+  assert.equal(
+    screen2texDownloadPage('hf-mirror'),
+    `https://hf-mirror.com/wei2hu0/screen2tex-student-104m/tree/${SCREEN2TEX_REVISION}`,
   );
   const total = SCREEN2TEX_FILES.reduce((sum, file) => sum + file.size, 0);
-  assert.ok(total > 39_000_000 && total < 40_000_000, 'the UI states about 40 MB');
+  assert.ok(total > 170_000_000 && total < 171_000_000, 'the UI states about 170 MB');
 });
 
 function page(width: number, height: number, fill = 255): GrayImage {

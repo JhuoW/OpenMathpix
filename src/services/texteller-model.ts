@@ -7,7 +7,10 @@ import { MODEL_HOSTS, type ModelFile } from './mfr-model';
 // Every file is pinned by revision, size and SHA-256, so a mirror cannot change what is installed.
 export const TEXTELLER_REPOSITORY = 'onnx-community/TexTeller3-ONNX';
 export const TEXTELLER_REVISION = 'ed90c6164810242882ca90863bb85697a76f4841';
-export const TEXTELLER_DOWNLOAD_PAGE = `https://huggingface.co/${TEXTELLER_REPOSITORY}/tree/${TEXTELLER_REVISION}`;
+/** The page with the model files, on the download source chosen in Settings. */
+export const textellerDownloadPage = (source: ModelSource = 'huggingface'): string =>
+  `${MODEL_HOSTS[source]}/${TEXTELLER_REPOSITORY}/tree/${TEXTELLER_REVISION}`;
+export const TEXTELLER_DOWNLOAD_PAGE = textellerDownloadPage();
 export const TEXTELLER_FILES: readonly ModelFile[] = [
   {
     name: 'encoder_model_int8.onnx',

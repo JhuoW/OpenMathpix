@@ -33,8 +33,15 @@ const pipelines: { value: Pipeline; label: string; desc: string }[] = [
     desc: 'Upgraded vision-language document parsing',
   },
 ];
-// Local engines first, so the offline models can be compared side by side.
+// Local engines first, so the offline models can be compared side by side; the recommended
+// one leads.
+const RECOMMENDED_ENGINE: OCREngine = 'screen2tex';
 const engines: { value: OCREngine; label: TranslationKey; desc: TranslationKey }[] = [
+  {
+    value: 'screen2tex',
+    label: 'Local screen2tex',
+    desc: 'Fast offline model for printed and handwritten formulas',
+  },
   {
     value: 'mfr',
     label: 'Local MFR-1.5',
@@ -44,11 +51,6 @@ const engines: { value: OCREngine; label: TranslationKey; desc: TranslationKey }
     value: 'texteller',
     label: 'Local TexTeller',
     desc: 'Most accurate offline model for long and complex formulas',
-  },
-  {
-    value: 'screen2tex',
-    label: 'Local screen2tex',
-    desc: 'Small offline model for printed and handwritten formulas (non-commercial use only)',
   },
   {
     value: 'paddleocr',
@@ -321,7 +323,7 @@ export default function Settings() {
                     <div>
                       <div className="text-sm font-medium">
                         {t(engine.label)}
-                        {engine.value === 'mfr' && (
+                        {engine.value === RECOMMENDED_ENGINE && (
                           <span className="ml-2 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
                             {t('Recommended')}
                           </span>

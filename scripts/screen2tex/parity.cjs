@@ -6,16 +6,20 @@ const kit = require('./kit.cjs');
 
 const USAGE = `Usage: node scripts/screen2tex/parity.cjs --kit DIRECTORY --model-dir DIRECTORY [options]
 
-  --kit DIRECTORY        latency_kit_v1: images/ and items.jsonl with reference_output
+  --kit DIRECTORY        latency_kit_v2: images/ and items.jsonl with reference_output
   --model-dir DIRECTORY  the four files of the pinned screen2tex revision
   --worker FILE          the built worker (default: out/main/mfr-worker.js)
   --reference FILE       compare with the outputs of another run of the Python runtime instead
                          of reference_output: a report of the kit's run_latency.py
+  --before-repair        compare the LaTeX before the KaTeX repair, for a reference made
+                         without it (run_latency.py --no-repair)
   --limit N              compare the first N items only
   --output FILE          also write the comparison as JSON
 
-Each image goes through the worker as it does in the app. The LaTeX before the KaTeX repair
-is compared with the reference, character for character. Exits with 0 when all match.`;
+Each image goes through the worker as it does in the app. The final LaTeX, after the KaTeX
+check and repair, is compared with the reference, character for character, as the kit's
+runtime returns it. A report that records its repair setting decides which of the two strings
+is compared. Exits with 0 when all match.`;
 
 const KINDS = [
   { format: 'png', title: 'PNG screenshots' },
@@ -34,6 +38,7 @@ async function main() {
     'model-dir': 'value',
     worker: 'value',
     reference: 'value',
+    'before-repair': 'flag',
     limit: 'value',
     output: 'value',
   });
@@ -48,15 +53,22 @@ async function main() {
   kit.verifyModel(modelDir);
   const items = kit.readKit(kitDir, { limit });
   let reference = 'reference_output of items.jsonl';
+  // The kit's runtime repairs an output that KaTeX rejects, and reference_output is that final
+  // string. A run with the repair off returns the string before it.
+  let beforeRepair = options['before-repair'] === true;
   if (options.reference) {
     const file = path.resolve(options.reference);
-    const outputs = kit.readOutputs(file);
+    const { outputs, repair } = kit.readReference(file);
     for (const item of items) {
       if (!outputs.has(item.id)) throw new Error(`${file} has no output for item ${item.id}.`);
       item.reference = outputs.get(item.id);
     }
     reference = `the outputs in ${file}`;
+    if (repair !== undefined) beforeRepair = !repair;
   }
+  const compared = beforeRepair
+    ? 'the LaTeX before the KaTeX repair'
+    : 'the final LaTeX, after the KaTeX repair';
   const system = kit.systemInfo();
   const count = (format) => items.filter((item) => item.format === format).length;
   process.stdout.write(
@@ -64,7 +76,8 @@ async function main() {
       'screen2tex parity: the built worker against the Python runtime',
       `  Kit:        ${kitDir} (${items.length} images: ${count('png')} PNG, ${count('jpeg')} JPEG)`,
       `  Reference:  ${reference}`,
-      `  Model:      ${modelDir} (revision ${kit.REVISION}, four files verified)`,
+      `  Compared:   ${compared}`,
+      `  Model:     ${modelDir} (revision ${kit.REVISION}, four files verified)`,
       `  Worker:     ${workerFile} (SHA-256 ${kit.sha256(fs.readFileSync(workerFile)).slice(0, 16)}…)`,
       ...kit.systemLines(system),
       '',
@@ -91,12 +104,16 @@ async function main() {
         row.error = message.error;
       } else {
         const { result } = message;
-        row.output = result.unrepairedLatex;
+        row.output = beforeRepair ? result.unrepairedLatex : result.latex;
         row.match = row.output === item.reference;
         row.tokens = result.tokenCount;
         row.stop = result.stopReason;
         row.repairs = result.repairs;
-        row.repaired = result.repairs.length > 0 ? result.latex : undefined;
+        // The other of the two strings, where the repair changed the output.
+        if (result.repairs.length > 0) {
+          if (beforeRepair) row.repaired = result.latex;
+          else row.unrepaired = result.unrepairedLatex;
+        }
       }
       rows.push(row);
       if (process.stdout.isTTY) {
@@ -146,7 +163,7 @@ async function main() {
   const cut = rows.filter((row) => row.stop && row.stop !== 'eos');
   lines.push(
     '',
-    'Not part of the comparison:',
+    'Among all outputs:',
     `  outputs changed by the KaTeX repair: ${repaired.length} of ${rows.length}`,
     `  outputs cut by the loop guard or the token limit: ${cut.length} of ${rows.length}`,
   );
@@ -158,6 +175,7 @@ async function main() {
     const report = {
       kit: kitDir,
       reference,
+      compared,
       revision: kit.REVISION,
       system,
       total: rows.length,

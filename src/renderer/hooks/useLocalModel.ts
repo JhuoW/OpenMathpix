@@ -46,7 +46,7 @@ export const LOCAL_MODELS: Record<
   },
   screen2tex: {
     name: 'screen2tex',
-    sizeMb: 40,
+    sizeMb: 170,
     files: ['encoder.int8.onnx', 'decoder_mtp.int8.onnx', 'student_onnx.json', 'vocab.json'],
   },
 };

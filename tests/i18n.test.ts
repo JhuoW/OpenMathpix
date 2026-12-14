@@ -40,11 +40,16 @@ test('engine activation and local model setup have clear localized messages', ()
   assert.match(translate('zh-CN', '{model} is ready', { model: 'TexTeller' }), /TexTeller/);
   assert.equal(translate('en', 'Local screen2tex'), 'Local screen2tex');
   assert.equal(translate('zh-CN', 'Local screen2tex'), '本地 screen2tex');
-  // The model is licensed for non-commercial use only; both languages say so before download.
-  const description =
-    'Small offline model for printed and handwritten formulas (non-commercial use only)';
-  assert.match(translate('en', description), /non-commercial use only/);
-  assert.match(translate('zh-CN', description), /仅限非商业使用/);
+  // What Settings and the first-run guide say about the model, in both languages.
+  assert.equal(
+    translate('zh-CN', 'Fast offline model for printed and handwritten formulas'),
+    '快速的离线模型，可识别印刷体和手写公式',
+  );
+  assert.equal(
+    translate('zh-CN', 'Fast and accurate on printed formulas; also reads handwriting.'),
+    '速度快，印刷体公式识别准确，也能识别手写公式。',
+  );
+  assert.equal(translate('zh-CN', 'Smallest download'), '体积最小');
   assert.equal(
     localizeError('en', 'screen2tex 模型文件不兼容或已损坏，请重新下载模型。'),
     'The screen2tex model files are incompatible or corrupt. Please download the model again.',

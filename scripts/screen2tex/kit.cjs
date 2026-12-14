@@ -7,22 +7,22 @@ const { fork, execFileSync } = require('node:child_process');
 const { performance } = require('node:perf_hooks');
 
 // The same pins as src/services/screen2tex-model.ts; tests/screen2tex-kit.test.ts compares them.
-const REVISION = '7f2e73044ef2d8cc642a85ff9288bf97fd02454a';
+const REVISION = '3319cbf24023f005d076999c6cc39e9e6ab71a3a';
 const MODEL_FILES = [
   {
     name: 'encoder.int8.onnx',
-    size: 27070902,
-    sha256: '06e0ee87faf854ce481cca171353e48dd4f9252ead10e8bda4af4c6da57adc1a',
+    size: 117564211,
+    sha256: '171d2c05206d54c70c47294932f1c15b8adfaa053d176f4f2701a43e1805dfe2',
   },
   {
     name: 'decoder_mtp.int8.onnx',
-    size: 12318954,
-    sha256: 'f2e57008ba12886e351f5aedb898328be4362c647b700bc2edae508196c7dffd',
+    size: 53182770,
+    sha256: 'fc5e230ece387f1dda77318e16976d162addfdedb7c985b67a4dbe07b23e501b',
   },
   {
     name: 'student_onnx.json',
-    size: 303,
-    sha256: '5785dc276814ff0cc1e4e7fba6a26fa84593739db54408505457a2dc6cbfabb4',
+    size: 304,
+    sha256: '138d67e557027c51d80541426202a3dae586f767a05ccbbff09186286c8c78dc',
   },
   {
     name: 'vocab.json',
@@ -92,9 +92,10 @@ const GROUPS = ['typeset', 'handwritten', 'photos'];
 const BUCKETS = ['<=20', '21-60', '61-150', '>150'];
 
 /**
- * Read items.jsonl of latency_kit_v1 and every image into memory. A line has `id`, `file` (the
+ * Read items.jsonl of latency_kit_v2 and every image into memory. A line has `id`, `file` (the
  * image's path inside the kit), `group` ("screens" or "photos"), `domain` ("typeset" or
- * "handwritten"), `bucket` (the formula's length class) and `reference_output`. Each item gets
+ * "handwritten"), `bucket` (the formula's length class) and `reference_output` (the Python
+ * runtime's final string, after the KaTeX repair). Each item gets
  * `id`, `name` (that path), `format` ('png' or 'jpeg', from the file's first bytes), `bytes`,
  * `reference`, `group` (one of GROUPS), `domain` and `bucket`.
  */
@@ -156,17 +157,20 @@ function readKit(kitDir, { limit } = {}) {
 }
 
 /**
- * The outputs of another run of the Python runtime, by item id: a report written by the kit's
- * run_latency.py (its `outputs`), or a JSON object of id and string.
+ * Another run of the Python runtime: a report written by the kit's run_latency.py (its
+ * `outputs`), or a JSON object of id and string. `outputs` has the strings by item id. `repair`
+ * tells whether that run applied the KaTeX repair to them, as a report records it in
+ * `settings.repair`; it is undefined when the file does not say.
  */
-function readOutputs(file) {
+function readReference(file) {
   let report;
   try {
     report = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch {
     throw new Error(`${file} cannot be read as JSON.`);
   }
-  const outputs = report && typeof report.outputs === 'object' ? report.outputs : report;
+  const isReport = Boolean(report) && typeof report.outputs === 'object';
+  const outputs = isReport ? report.outputs : report;
   if (
     !outputs ||
     typeof outputs !== 'object' ||
@@ -175,7 +179,16 @@ function readOutputs(file) {
   ) {
     throw new Error(`${file} has no outputs: an object of item id and LaTeX string.`);
   }
-  return new Map(Object.entries(outputs));
+  const repair = isReport ? report.settings?.repair : undefined;
+  return {
+    outputs: new Map(Object.entries(outputs)),
+    repair: typeof repair === 'boolean' ? repair : undefined,
+  };
+}
+
+/** The outputs of another run of the Python runtime, by item id (see readReference). */
+function readOutputs(file) {
+  return readReference(file).outputs;
 }
 
 /** Start the built worker with the screen2tex engine, as the app does, over Node messaging. */
@@ -393,6 +406,7 @@ module.exports = {
   percentile,
   readKit,
   readOptions,
+  readReference,
   readOutputs,
   run,
   sha256,

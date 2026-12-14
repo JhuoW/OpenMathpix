@@ -21,7 +21,8 @@ export default function GetStarted() {
   const mfr = useLocalModel('mfr');
   const texteller = useLocalModel('texteller');
   const screen2tex = useLocalModel('screen2tex');
-  const models = [mfr, texteller, screen2tex];
+  // The recommended model first, in the order the choices are shown.
+  const models = [screen2tex, mfr, texteller];
   const ready =
     !!settings &&
     engineIsActive(
@@ -99,8 +100,14 @@ export default function GetStarted() {
           <>
             <div className="mt-5 grid gap-3 sm:grid-cols-3">
               <Choice
-                model={mfr}
+                model={screen2tex}
                 badge={t('Recommended')}
+                description={t('Fast and accurate on printed formulas; also reads handwriting.')}
+                onChoose={() => void choose(screen2tex)}
+              />
+              <Choice
+                model={mfr}
+                badge={t('Smallest download')}
                 description={t('Fast and small. Handles most everyday formulas.')}
                 onChoose={() => void choose(mfr)}
               />
@@ -109,14 +116,6 @@ export default function GetStarted() {
                 badge={t('Most accurate')}
                 description={t('Best for long, multi-line and complex formulas.')}
                 onChoose={() => void choose(texteller)}
-              />
-              <Choice
-                model={screen2tex}
-                badge={t('Handwriting')}
-                description={t(
-                  'Smallest download. Reads printed and handwritten formulas. Non-commercial use only.',
-                )}
-                onChoose={() => void choose(screen2tex)}
               />
             </div>
             <p className="mt-4 text-xs text-gray-500">

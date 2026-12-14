@@ -6,7 +6,7 @@ const kit = require('./kit.cjs');
 
 const USAGE = `Usage: node scripts/screen2tex/latency.cjs --kit DIRECTORY --model-dir DIRECTORY [options]
 
-  --kit DIRECTORY        latency_kit_v1: images/ and items.jsonl
+  --kit DIRECTORY        latency_kit_v2: images/ and items.jsonl
   --model-dir DIRECTORY  the four files of the pinned screen2tex revision
   --worker FILE          the built worker (default: out/main/mfr-worker.js)
   --warmup N             warm-up calls before timing (default: 20)
@@ -111,7 +111,8 @@ async function main() {
         // the final LaTeX string, after the KaTeX check and repair.
         item.engineMs.push(message.result.elapsedMs);
         item.roundTripMs.push(message.roundTripMs);
-        item.output = message.result.unrepairedLatex;
+        // The kit's reference_output is the final string as well, after the repair.
+        item.output = message.result.latex;
         item.tokens = message.result.tokenCount;
         item.stop = message.result.stopReason;
         peakRssKiB = Math.max(peakRssKiB, message.result.peakRssKiB ?? 0);

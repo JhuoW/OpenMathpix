@@ -72,11 +72,11 @@ TypeScript adaptation of `texteller/utils/image.py` and `texteller/utils/latex.p
 Changes: rewritten for Node.js with sharp and ONNX Runtime; display delimiters are
 removed and `split` is converted to `aligned` for inline use.
 
-## screen2tex student
+## screen2tex student (104M)
 
 Author: Wei Zhuo (Nanyang Technological University).
-Model: https://huggingface.co/wei2hu0/screen2tex-student
-Pinned revision: `7f2e73044ef2d8cc642a85ff9288bf97fd02454a`.
+Model: https://huggingface.co/wei2hu0/screen2tex-student-104m
+Pinned revision: `3319cbf24023f005d076999c6cc39e9e6ab71a3a`.
 Weights are downloaded separately and verified against SHA-256 hashes before use.
 
 The model weights and the other files in that repository are licensed under the

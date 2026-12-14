@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { copyTextFor, formatLatexForCopy, latexFormulas } from '../src/shared/latex-copy';
-import { latexToMathML } from '../src/renderer/mathml';
+import { latexToMathML, rendersAlike } from '../src/renderer/mathml';
+import { SAMPLE_FORMULA_LATEX } from '../src/shared/sample-formula';
 
 const noMathML = () => {
   throw new Error('not expected');
@@ -41,6 +42,28 @@ test('MathML for Word contains presentation markup without the TeX annotation', 
   assert.doesNotMatch(mathml, /annotation|semantics/);
   assert.match(mathml, /<\/math>$/);
   assert.throws(() => latexToMathML('\\frac{1}{'));
+});
+
+test('the sample formula test accepts the way each local model writes the formula', () => {
+  // What screen2tex, MFR-1.5 and TexTeller return for the bundled sample image: the first adds
+  // braces that only group, the second spaces every token.
+  for (const latex of [
+    String.raw`x={\frac{-b\pm{\sqrt{b^{2}-4ac}}}{2a}}`,
+    String.raw`x = \frac { - b \pm \sqrt { b ^ { 2 } - 4 a c } } { 2 a }`,
+    String.raw`x=\frac{-b\pm\sqrt{b^{2}-4ac}}{2a}`,
+  ]) {
+    assert.equal(rendersAlike(latex, SAMPLE_FORMULA_LATEX), true, latex);
+  }
+  // A formula that reads differently is not the sample, and neither is broken LaTeX.
+  for (const latex of [
+    String.raw`x=\frac{-b\pm\sqrt{b^{2}-4ac}}{2}`,
+    String.raw`x=\frac{-b+\sqrt{b^{2}-4ac}}{2a}`,
+    String.raw`x=\frac{-b\pm\sqrt{b^{3}-4ac}}{2a}`,
+    String.raw`x={\frac{-b\pm{\sqrt{b^{2}-4ac}}}{2a}`,
+    '',
+  ]) {
+    assert.equal(rendersAlike(latex, SAMPLE_FORMULA_LATEX), false, latex);
+  }
 });
 
 test('several formulas copy as one MathML element, which Word pastes as one equation', () => {

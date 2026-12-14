@@ -14,10 +14,12 @@ import {
 import { repairScreen2texLatex, type Screen2texRepair } from './screen2tex-repair';
 import { createScreen2texTokenizer, type Screen2texTokenizer } from './screen2tex-tokenizer';
 
-// The screen2tex student (wei2hu0/screen2tex-student, CC BY-NC-SA 4.0) on the CPU: a port of
-// its Python runtime (OnnxStudent in s2t/runtime/student_onnx.py, with multi-token decoding
+// The screen2tex student (wei2hu0/screen2tex-student-104m, CC BY-NC-SA 4.0) on the CPU: a port
+// of its Python runtime (OnnxStudent in s2t/runtime/student_onnx.py, with multi-token decoding
 // and the loop guard), followed by the KaTeX check and repair. Preprocessing, decoding, the
 // guard, detokenization and the repair each live in the screen2tex-* module named after it.
+// The layer, head and length figures come from the model's student_onnx.json, so the engine
+// runs the other published sizes of the student as well; the app pins this one.
 const ENCODER_FILE = 'encoder.int8.onnx';
 const DECODER_FILE = 'decoder_mtp.int8.onnx';
 const CONFIG_FILE = 'student_onnx.json';

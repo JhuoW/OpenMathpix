@@ -6,8 +6,15 @@ import { cloudConfigurationFingerprint, type CloudEngine } from './engine-config
 import { installerLanguageUpdate, type InstallerLanguage } from './installer-language';
 import { languageForLocales } from './linux-desktop';
 
+/**
+ * The engine a new profile starts with: the local model that the first-run guide and Settings
+ * recommend. Its model is downloaded from the guide; a profile that already has an engine saved
+ * keeps it.
+ */
+const DEFAULT_OCR_ENGINE = 'screen2tex' as const;
+
 const defaults = {
-  ocrEngine: 'mfr' as const,
+  ocrEngine: DEFAULT_OCR_ENGINE,
   mfrModelPath: '',
   mfrModelEnabled: true,
   mfrDownloadDirectory: '',
@@ -104,8 +111,10 @@ export function takeFirstTrayHint(): boolean {
 // Earlier versions persisted PaddleOCR as a default, so changing `defaults`
 // alone cannot fix their first launch after upgrading. Apply the local default
 // once, keeping credentials and all other preferences; subsequent choices persist.
+// The flag keeps the name it was first saved under (the default was MFR-1.5 then), so a profile
+// that has already been through this is not switched again.
 if (store.get('localMfrDefaultApplied') !== true) {
-  store.set({ ocrEngine: 'mfr', localMfrDefaultApplied: true });
+  store.set({ ocrEngine: DEFAULT_OCR_ENGINE, localMfrDefaultApplied: true });
 }
 
 export function getSettings(): AppSettings {
@@ -120,7 +129,8 @@ export function getSettings(): AppSettings {
   }
   return {
     // After the one-time migration, use the user's saved engine choice. An engine this
-    // version does not ship (e.g. from a pre-release build) falls back to the default.
+    // version does not ship (e.g. from a pre-release build) falls back to MFR-1.5, as it did
+    // before screen2tex became the default of new profiles: such a profile was set up then.
     ocrEngine: (['mfr', 'paddleocr', 'texteller', 'screen2tex'] as const).includes(
       store.get('ocrEngine', 'mfr'),
     )
