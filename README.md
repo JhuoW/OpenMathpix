@@ -18,8 +18,9 @@
 - **Snip from anything.** PDFs, slides, web pages, videos, scanned notes. Press `Ctrl+Shift+S`, drag
   around a formula, and the LaTeX is already on your clipboard. You can also paste or drop an image.
 - **Private by design.** Recognition runs on your CPU. Your screenshots never leave your computer.
-- **Two local models.** A fast default for everyday formulas, and a larger one for long,
-  multi-line and matrix-heavy formulas. Each downloads once with one click and then works offline.
+- **Three local models.** The default, screen2tex, is fast and accurate on printed formulas and also
+  reads handwriting. MFR-1.5 is the smallest download, and TexTeller is for long, multi-line and
+  matrix-heavy formulas. Each downloads once with one click and then works offline.
 - **Paste-ready output.** Copy as LaTeX, `$…$`, `$$…$$`, `\[…\]`, an `equation` environment, or
   MathML for an editable Microsoft Word equation. Need a picture instead? **Copy Image** or **Save Image…** as PNG or SVG.
 - **Easy to correct.** Fix a symbol in the source and the preview updates as you type. Recent
@@ -71,7 +72,7 @@ Uninstalling keeps them: to remove everything, also delete that folder and
 ## Getting started
 
 1. **Pick a model.** On first launch, a short guide helps you choose and download a model
-   (about 120 MB), then tests it on a sample formula.
+   (about 170 MB for the recommended one), then tests it on a sample formula.
 
    <img src="image/readme/guide-en.png" alt="The first-run guide for choosing a model" width="90%" />
 2. **Snip.** Press `Ctrl+Shift+S` in any app, or click **New Snip**. The screen dims; drag around
@@ -83,14 +84,14 @@ Uninstalling keeps them: to remove everything, also delete that folder and
 
 ## Choosing a model
 
-|               | **MFR-1.5** (default)  | **TexTeller**                                           |
-| ------------- | ---------------------------- | ------------------------------------------------------------- |
-| Best for      | Single formulas, inline math | Long, multi-line formulas, matrices, cases, aligned equations |
-| Speed         | Fastest                      | Slower, most accurate                                         |
-| Download      | About 120 MB                 | About 320 MB                                                  |
-| Memory in use | About 0.3 GB                 | About 0.8 GB                                                  |
+|               | **screen2tex** (default)           | **MFR-1.5**            | **TexTeller**                                           |
+| ------------- | ---------------------------------------- | ---------------------------- | ------------------------------------------------------------- |
+| Best for      | Printed formulas; also reads handwriting | Single formulas, inline math | Long, multi-line formulas, matrices, cases, aligned equations |
+| Speed         | Fastest, more accurate                   | Fast, smallest               | Slower, most accurate                                         |
+| Download      | About 170 MB                             | About 120 MB                 | About 320 MB                                                  |
+| Memory in use | About 0.3–0.4 GB                        | About 0.3 GB                 | About 0.8 GB                                                  |
 
-You can install both and switch any time in **Settings → Recognition**. Only the model in use is
+You can install all three and switch any time in **Settings → Recognition**. Only the model in use is
 loaded, and it is released after a few idle minutes. **Local Models** lets you test a model on a
 sample formula, open its folder, or remove it.
 
@@ -98,8 +99,27 @@ Downloads come from Hugging Face, and every file is checked against a pinned SHA
 Cancelled downloads resume where they stopped.
 
 <p align="center">
-  <img src="image/readme/settings-en.png" alt="Recognition settings with both local models installed" width="460" />
+  <img src="image/readme/settings-en.png" alt="Recognition settings with all three local models installed" width="460" />
 </p>
+
+## screen2tex, our own model
+
+The default model, screen2tex, is our own work. We designed it, built its training data and trained
+it ourselves for one job: turning a formula on screen into LaTeX on an ordinary CPU. How it was
+built, trained and evaluated is described in the [Technical Report](TR/technical_report.pdf).
+
+| Measured inside OpenMathpix                                   | **screen2tex** | **MFR-1.5** | **TexTeller** |
+| ------------------------------------------------------------- | -------------- | ----------- | ------------- |
+| Public benchmark (UniMER-Test sample, 1,188 images)           | **77.6%**      | 66.7%       | 74.7%         |
+| Dark-theme screenshots (60)                                   | 85.0%          | **90.0%**   | 0%            |
+| Whole-screen capture with one formula on it (30)              | **100%**       | 0%          | **100%**      |
+| Equation number left out of a correct result (90 screenshots) | **64.4%**      | 0%          | 0%            |
+| Result compiles with pdfLaTeX as returned (1,200)             | **98.8%**      | 97.8%       | 95.0%         |
+| Median time per formula                                       | **0.12 s**     | 0.41 s      | 0.41 s        |
+
+screen2tex is the fastest of the three and the only one that handles both dark themes and loose
+selections. A result counts as correct when it renders to the same formula as the reference. Times
+are from an Intel Core i9-12900K desktop CPU.
 
 ## Faster downloads with a mirror
 
@@ -115,7 +135,7 @@ Where Hugging Face is slow or blocked, for example in mainland China, download t
   <img src="image/readme/mirror-en.png" alt="Advanced model options with the download source set to hf-mirror.com" width="460" />
 </p>
 
-The setting applies to both models and is remembered. Files from the mirror are checked against the
+The setting applies to all three models and is remembered. Files from the mirror are checked against the
 same pinned SHA-256 hashes, so the mirror cannot change what gets installed. Choose the source
 before you start a download; it cannot be changed while one is running.
 
@@ -175,6 +195,9 @@ Download the files below with a browser (or copy them from another computer), pu
 folder, then choose **Settings → Recognition → Local Models → Import…** and select that folder.
 OpenMathpix checks every file and uses the folder in place, so keep it where it is.
 
+- **screen2tex**, from [this revision](https://huggingface.co/wei2hu0/screen2tex-student-104m/tree/3319cbf24023f005d076999c6cc39e9e6ab71a3a):
+  `encoder.int8.onnx`, `decoder_mtp.int8.onnx`, `student_onnx.json`, `vocab.json`
+  (the repository's `decoder.int8.onnx` is not needed)
 - **MFR-1.5**, from [this revision](https://huggingface.co/breezedeus/pix2text-mfr-1.5/tree/1cef9f0bdcd6a4c63df7de1311fb0894593340cc):
   `encoder_model.onnx`, `decoder_model.onnx`, `config.json`, `generation_config.json`,
   `preprocessor_config.json`, `special_tokens_map.json`, `tokenizer.json`, `tokenizer_config.json`
@@ -222,18 +245,19 @@ Have an idea or want to help? [Open an issue](https://github.com/JhuoW/OpenMathp
 ## Download Statistics
 
 <p align="center">
-  <img src="https://img.shields.io/badge/downloads-738-2563eb?logo=github" alt="738 downloads" height="28" />
+  <img src="https://img.shields.io/badge/downloads-941-2563eb?logo=github" alt="941 downloads" height="28" />
 </p>
 
 <p align="center">
-  As of 3 Dec 2026, OpenMathpix has been downloaded <b>738</b> times.
+  As of 14 Dec 2026, OpenMathpix has been downloaded <b>941</b> times.
 </p>
 
 ## License
 
 OpenMathpix is licensed under the [GNU AGPL v3.0](LICENSE) (AGPL-3.0-only).
 
-It builds on [Pix2Text MFR](https://github.com/breezedeus/Pix2Text),
+It builds on [screen2tex](https://huggingface.co/wei2hu0/screen2tex-student-104m),
+[Pix2Text MFR](https://github.com/breezedeus/Pix2Text),
 [TexTeller](https://github.com/OleehyO/TexTeller), [ONNX Runtime](https://onnxruntime.ai),
 [KaTeX](https://katex.org), [MathJax](https://www.mathjax.org) and
 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR). Their code and model weights keep their

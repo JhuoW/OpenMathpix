@@ -10,3 +10,6 @@ Thumbs.db
 *.tsbuildinfo
 __pycache__/
 *.pyc
+latency_kit_v1/
+latency_kit_v2/
+technical_report/

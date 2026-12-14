@@ -18,8 +18,8 @@
 - **随处截取。** PDF、幻灯片、网页、视频、扫描笔记都可以。按下 `Ctrl+Shift+S`，框选公式，
   LaTeX 就已经在剪贴板里了。也可以直接粘贴或拖入图片。
 - **隐私优先。** 识别在本机 CPU 上完成，截图不会离开你的电脑。
-- **两个本地模型。** 默认模型速度快，适合日常公式；另一个模型更大，擅长长公式、多行公式和矩阵。
-  点击一次即可下载，之后完全离线使用。
+- **三个本地模型。** 默认的 screen2tex 速度快，印刷体公式识别准确，也能识别手写公式；MFR-1.5 体积最小；
+  TexTeller 擅长长公式、多行公式和矩阵。点击一次即可下载，之后完全离线使用。
 - **复制即可用。** 可复制为 LaTeX、`$…$`、`$$…$$`、`\[…\]`、`equation` 环境，或 MathML
   （粘贴到 Microsoft Word 中即为可编辑公式）。需要图片时，可 **复制图片** 或 **保存图片…** 为 PNG / SVG。
 - **方便修改。** 直接修改源码修正个别符号，预览实时更新。近期结果保存在可搜索的历史记录中。
@@ -65,7 +65,7 @@ Fedora 默认使用 Wayland），应用无法自行注册全局快捷键或截�
 
 ## 快速上手
 
-1. **选择模型。** 首次启动时，引导页会帮你选择并下载模型（约 120 MB），然后用示例公式测试。
+1. **选择模型。** 首次启动时，引导页会帮你选择并下载模型（推荐的模型约 170 MB），然后用示例公式测试。
 
    <img src="image/readme/guide-zh.png" alt="首次启动时选择模型的引导页" width="90%" />
 2. **截图。** 在任意应用中按 `Ctrl+Shift+S`，或点击 **新建截图**。屏幕变暗后，拖动鼠标框选公式并保留少量边距。
@@ -76,21 +76,39 @@ Fedora 默认使用 Wayland），应用无法自行注册全局快捷键或截�
 
 ## 选择模型
 
-|          | **MFR-1.5**（默认） | **TexTeller**                          |
-| -------- | ------------------------- | -------------------------------------------- |
-| 适合     | 单个公式、行内公式        | 长公式、多行公式、矩阵、分段函数、对齐方程组 |
-| 速度     | 最快                      | 较慢，但最准确                               |
-| 下载大小 | 约 120 MB                 | 约 320 MB                                    |
-| 运行内存 | 约 0.3 GB                 | 约 0.8 GB                                    |
+|          | **screen2tex**（默认） | **MFR-1.5**  | **TexTeller**                          |
+| -------- | ---------------------------- | ------------------ | -------------------------------------------- |
+| 适合     | 印刷体公式，也能识别手写公式 | 单个公式、行内公式 | 长公式、多行公式、矩阵、分段函数、对齐方程组 |
+| 速度     | 最快，更准确                 | 快，最小           | 较慢，但最准确                               |
+| 下载大小 | 约 170 MB                    | 约 120 MB          | 约 320 MB                                    |
+| 运行内存 | 约 0.3–0.4 GB               | 约 0.3 GB          | 约 0.8 GB                                    |
 
-两个模型可以同时安装，随时在 **设置 → 识别** 中切换。只有正在使用的模型会被加载，空闲几分钟后自动释放。
+三个模型可以同时安装，随时在 **设置 → 识别** 中切换。只有正在使用的模型会被加载，空闲几分钟后自动释放。
 在 **本地模型** 列表中可以用示例公式测试模型、打开模型文件夹或删除模型。
 
 模型从 Hugging Face 下载，每个文件都会按固定的 SHA-256 校验。取消的下载会从中断处继续。
 
 <p align="center">
-  <img src="image/readme/settings-zh.png" alt="已安装两个本地模型的识别设置" width="460" />
+  <img src="image/readme/settings-zh.png" alt="已安装三个本地模型的识别设置" width="460" />
 </p>
+
+## screen2tex：我们自研的模型
+
+默认模型 screen2tex 是我们自己的工作：模型设计、训练数据的构建和训练全部由我们自行完成，目标只有一个，
+在普通 CPU 上把屏幕上的公式转成 LaTeX。模型的设计、训练和评测详见
+[Technical Report（技术报告）](TR/technical_report.pdf)。
+
+| 在 OpenMathpix 中实测                           | **screen2tex** | **MFR-1.5** | **TexTeller** |
+| ----------------------------------------------- | -------------- | ----------- | ------------- |
+| 公开基准（UniMER-Test 抽样，1,188 张）          | **77.6%**      | 66.7%       | 74.7%         |
+| 深色主题截图（60 张）                           | 85.0%          | **90.0%**   | 0%            |
+| 截了整个屏幕，公式只占其中一小块（30 张）       | **100%**       | 0%          | **100%**      |
+| 截图带公式编号时，结果正确且已去掉编号（90 张） | **64.4%**      | 0%          | 0%            |
+| 结果可直接用 pdfLaTeX 编译（1,200 条）          | **98.8%**      | 97.8%       | 95.0%         |
+| 单次识别耗时（中位数）                          | **0.12 秒**    | 0.41 秒     | 0.41 秒       |
+
+三个模型中 screen2tex 最快，也是唯一在深色主题和宽松框选下都能用的。“正确”指结果渲染出的公式与参考答案一致；
+耗时在 Intel Core i9-12900K 台式机 CPU 上测得。
 
 ## 使用镜像加速下载
 
@@ -104,7 +122,7 @@ Fedora 默认使用 Wayland），应用无法自行注册全局快捷键或截�
   <img src="image/readme/mirror-zh.png" alt="下载源已设为 hf-mirror.com 镜像的高级模型选项" width="460" />
 </p>
 
-该设置对两个模型都生效，并会被记住。从镜像下载的文件同样按固定的 SHA-256 校验，镜像无法篡改安装的模型。
+该设置对三个模型都生效，并会被记住。从镜像下载的文件同样按固定的 SHA-256 校验，镜像无法篡改安装的模型。
 下载进行中无法更改下载源，请在开始下载前选好。
 
 ## 快捷键
@@ -161,6 +179,9 @@ Fedora 默认使用 Wayland），应用无法自行注册全局快捷键或截�
 **设置 → 识别 → 本地模型** 中点击 **导入…** 并选择该文件夹。OpenMathpix 会校验每个文件，
 并直接使用该文件夹，请不要移动或删除它。
 
+- **screen2tex**，来自[此固定版本](https://huggingface.co/wei2hu0/screen2tex-student-104m/tree/3319cbf24023f005d076999c6cc39e9e6ab71a3a)：
+  `encoder.int8.onnx`、`decoder_mtp.int8.onnx`、`student_onnx.json`、`vocab.json`
+  （仓库中的 `decoder.int8.onnx` 不需要下载）
 - **MFR-1.5**，来自[此固定版本](https://huggingface.co/breezedeus/pix2text-mfr-1.5/tree/1cef9f0bdcd6a4c63df7de1311fb0894593340cc)：
   `encoder_model.onnx`、`decoder_model.onnx`、`config.json`、`generation_config.json`、
   `preprocessor_config.json`、`special_tokens_map.json`、`tokenizer.json`、`tokenizer_config.json`
@@ -205,18 +226,19 @@ npx electron-builder --config electron-builder.linux.yml --linux --publish never
 ## 下载统计
 
 <p align="center">
-  <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E9%87%8F-738-2563eb?logo=github" alt="下载量 738" height="28" />
+  <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E9%87%8F-941-2563eb?logo=github" alt="下载量 941" height="28" />
 </p>
 
 <p align="center">
-  截至 2026 年 12 月 3 日，OpenMathpix 累计被下载 <b>738</b> 次。
+  截至 2026 年 12 月 14 日，OpenMathpix 累计被下载 <b>941</b> 次。
 </p>
 
 ## 许可证
 
 OpenMathpix 采用 [GNU AGPL v3.0](LICENSE)（AGPL-3.0-only）许可证。
 
-本项目基于 [Pix2Text MFR](https://github.com/breezedeus/Pix2Text)、[TexTeller](https://github.com/OleehyO/TexTeller)、
+本项目基于 [screen2tex](https://huggingface.co/wei2hu0/screen2tex-student-104m)、
+[Pix2Text MFR](https://github.com/breezedeus/Pix2Text)、[TexTeller](https://github.com/OleehyO/TexTeller)、
 [ONNX Runtime](https://onnxruntime.ai)、[KaTeX](https://katex.org)、[MathJax](https://www.mathjax.org) 和
 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 构建。这些项目的代码和模型权重保留各自的许可证，
 详见[第三方声明](THIRD_PARTY_NOTICES.md)。
