@@ -13,6 +13,10 @@
   <a href="README.md"><img src="https://img.shields.io/badge/README-English-0969da" alt="English" height="28" /></a>
 </p>
 
+<p align="center">
+  🎉 <b>OpenMathpix 已被下载超过 <a href="https://tooomm.github.io/github-release-stats/?username=JhuoW&repository=OpenMathpix">1,000</a> 次！</b>🎉
+</p>
+
 ## 功能亮点
 
 - 🚀 **新模型：我们开放了全新的公式截图识别模型 [screen2tex](https://huggingface.co/wei2hu0/screen2tex-student-104m)，更强大，也更快。**

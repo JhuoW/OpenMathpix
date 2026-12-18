@@ -13,6 +13,10 @@
   <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0969da" alt="简体中文" height="28" /></a>
 </p>
 
+<p align="center">
+  🎉 <b>OpenMathpix has been downloaded more than <a href="https://tooomm.github.io/github-release-stats/?username=JhuoW&repository=OpenMathpix">1,000</a> times!</b> 🎉
+</p>
+
 ## Features
 
 - 🚀 **New: we have released [screen2tex](https://huggingface.co/wei2hu0/screen2tex-student-104m),
