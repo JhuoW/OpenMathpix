@@ -21,6 +21,11 @@
 
 - 🚀 **新模型：我们开放了全新的公式截图识别模型 [screen2tex](https://huggingface.co/wei2hu0/screen2tex-student-104m)，更强大，也更快。**
   它已经部署在 OpenMathpix 中，并作为默认模型。模型细节见 [Technical Report（技术报告）](TR/technical_report.pdf)。
+
+<p align="center">
+  <a href="TR/technical_report.pdf"><img src="image/readme/tr.png" alt="screen2tex 技术报告首页" width="360" /></a>
+</p>
+
 - **随处截取。** PDF、幻灯片、网页、视频、扫描笔记都可以。按下 `Ctrl+Shift+S`，框选公式，
   LaTeX 就已经在剪贴板里了。也可以直接粘贴或拖入图片。
 - **三个本地模型。** 默认的 screen2tex 速度快，印刷体公式识别准确，也能识别手写公式；MFR-1.5 体积最小；

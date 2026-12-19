@@ -23,6 +23,11 @@
   a brand-new formula recognition model for screenshots that is more powerful and faster.** It is
   already built into OpenMathpix as the default model. See the
   [Technical Report](TR/technical_report.pdf) for model details.
+
+<p align="center">
+  <a href="TR/technical_report.pdf"><img src="image/readme/tr.png" alt="First page of the screen2tex Technical Report" width="360" /></a>
+</p>
+
 - **Snip from anything.** PDFs, slides, web pages, videos, scanned notes. Press `Ctrl+Shift+S`, drag
   around a formula, and the LaTeX is already on your clipboard. You can also paste or drop an image.
 - **Three local models.** The default, screen2tex, is fast and accurate on printed formulas and also
