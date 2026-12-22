@@ -22,10 +22,10 @@
 - 🚀 **New: we have released [screen2tex](https://huggingface.co/wei2hu0/screen2tex-student-104m),
   a brand-new formula recognition model for screenshots that is more powerful and faster.** It is
   already built into OpenMathpix as the default model. See the
-  [Technical Report](TR/technical_report.pdf) for model details.
+  [Technical Report](https://arxiv.org/abs/2612.32425) for model details.
 
 <p align="center">
-  <a href="TR/technical_report.pdf"><img src="image/readme/tr.png" alt="First page of the screen2tex Technical Report" width="360" /></a>
+  <a href="https://arxiv.org/abs/2612.32425"><img src="image/readme/tr.png" alt="First page of the screen2tex Technical Report" width="360" /></a>
 </p>
 
 - **Snip from anything.** PDFs, slides, web pages, videos, scanned notes. Press `Ctrl+Shift+S`, drag
@@ -114,7 +114,7 @@ Cancelled downloads resume where they stopped.
 
 The default model, screen2tex, is our own work. We designed it, built its training data and trained
 it ourselves for one job: turning a formula on screen into LaTeX on an ordinary CPU. How it was
-built, trained and evaluated is described in the [Technical Report](TR/technical_report.pdf).
+built, trained and evaluated is described in the [Technical Report](https://arxiv.org/abs/2612.32425).
 
 | Measured inside OpenMathpix                                   | [**screen2tex**](https://huggingface.co/wei2hu0/screen2tex-student-104m) | **MFR-1.5** | **TexTeller** |
 | ------------------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------- | ------------------- |
