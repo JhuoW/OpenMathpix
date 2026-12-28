@@ -52,6 +52,8 @@ type StoredSettings = Omit<AppSettings, 'accessToken'> & {
   lastUpdateCheck?: number;
   /** Linux: the first start has taken the desktop's language. */
   systemLanguageApplied?: boolean;
+  /** Windows: DirectX does not capture every monitor here, so start with GDI (capture-mode.ts). */
+  gdiCapture?: boolean;
 };
 const store = new Store<StoredSettings>({ defaults });
 
@@ -65,6 +67,18 @@ export function recordUpdateCheck(time: number): void {
     store.set('lastUpdateCheck', time);
   } catch {
     // A read-only profile only means the next start checks again.
+  }
+}
+
+export function usesGdiCapture(): boolean {
+  return store.get('gdiCapture') === true;
+}
+
+export function rememberGdiCapture(): void {
+  try {
+    store.set('gdiCapture', true);
+  } catch {
+    // A read-only profile only means that the next start captures as before.
   }
 }
 

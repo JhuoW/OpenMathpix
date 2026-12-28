@@ -447,6 +447,23 @@ const chinese = {
   'The local model process exited. Please retry.': '本地模型进程已退出，请重试。',
   'Local model returned no formula.': '本地模型未返回公式。',
   'No display is available for screen capture.': '没有可用于截图的显示器。',
+  'Unable to capture a display. Check screen recording permissions and try again.':
+    '无法截取屏幕，请检查屏幕录制权限后重试。',
+  'Windows did not provide a screen capture. Try again, or press Win+Shift+S and paste it with Ctrl+V.':
+    '未能从 Windows 获取屏幕画面。请重试，或按 Win+Shift+S 截图后用 Ctrl+V 粘贴。',
+  'Restart to snip on this screen': '重启后才能截取这块屏幕',
+  'The normal capture method does not work here. After one restart, every screen works.':
+    '常规截屏方式在这块屏上不可用。重启一次后会改用兼容方式，所有屏幕都能截取。',
+  'Click to restart OpenMathpix now': '点击立即重启 OpenMathpix',
+  'Screen capture failed. Please try again.': '截取屏幕失败，请重试。',
+  'Invalid or empty selection. Please select a larger area.': '选区太小或无效，请框选更大的区域。',
+  'The capture window stopped responding. Please try again.': '截图窗口停止响应，请重试。',
+  'The capture window did not become ready. Please try again.': '截图窗口未能打开，请重试。',
+  'The model folder is not available.': '找不到模型文件夹。',
+  'Could not start local recognition.': '无法启动本地识别。',
+  'Invalid API URL. Enter an http:// or https:// address in Settings.':
+    'API 地址无效，请在设置中填写以 http:// 或 https:// 开头的地址。',
+  'Invalid API URL. Only HTTP and HTTPS are supported.': 'API 地址无效，仅支持 HTTP 和 HTTPS。',
   'The captured image is empty or invalid.': '截图为空或无效。',
   'Secure token storage is unavailable. Enable your system keyring and try again.':
     '安全令牌存储不可用，请启用系统密钥环后重试。',
@@ -658,5 +675,13 @@ export function localizeError(language: Language, original: string): string {
     .replace(
       /Model download failed \(HTTP (\d+)\): (.+?)\.(?=\s|$)/g,
       '模型下载失败（HTTP $1）：$2。',
+    )
+    .replace(
+      /Model storage is unavailable\. Reconnect the drive and retry: (.+)$/,
+      '模型所在的磁盘不可用，请重新连接后重试：$1',
+    )
+    .replace(
+      /Refusing to follow a linked or non-directory data path: (.+)$/,
+      '不能使用链接或并非文件夹的路径：$1',
     );
 }

@@ -16,6 +16,8 @@ import {
   overlayWindowOptions,
   sizeKey,
 } from './capture-geometry';
+import { matchCapturesToDisplays } from './display-marker';
+import { missingDisplays } from './display-match';
 import { afterSnipWindow, isOnScreen } from './snip-window';
 
 interface Overlay {
@@ -31,6 +33,8 @@ export interface SnipOptions {
   afterSnip: () => AfterSnipAction;
   /** Settings → Snipping → "Don't dim the screen while snipping". */
   transparent?: boolean;
+  /** Windows: the snip opens, but not on every display (see capture-mode.ts). */
+  onMissingDisplays?: () => void;
 }
 
 /**
@@ -192,6 +196,10 @@ export async function startSnip(
         ),
       ),
     );
+    // Windows only: without DirectX capture, Electron does not say which display a capture shows.
+    const captures = [...capturesBySize.values()].flat();
+    const captureIds =
+      process.platform === 'win32' ? await matchCapturesToDisplays(displays, captures) : undefined;
     if (mainWindow.isDestroyed()) {
       finish();
       return;
@@ -208,6 +216,7 @@ export async function startSnip(
       const sources = capturesBySize.get(sizeKey(nativeSize(display))) ?? [];
       const source =
         sources.find((s) => s.display_id === String(display.id)) ??
+        sources.find((s) => s.id === captureIds?.get(display.id)) ??
         (displays.length === 1 && sources.length === 1 ? sources[0] : undefined);
       if (!source || source.thumbnail.isEmpty()) continue;
       const capture: ScreenCapture = {
@@ -243,9 +252,14 @@ export async function startSnip(
     }
     if (overlays.size === 0) {
       throw new Error(
-        'Unable to capture a display. Check screen recording permissions and try again.',
+        process.platform === 'win32'
+          ? 'Windows did not provide a screen capture. Try again, or press Win+Shift+S and paste it with Ctrl+V.'
+          : 'Unable to capture a display. Check screen recording permissions and try again.',
       );
     }
+
+    if (process.platform === 'win32' && missingDisplays(displays, captures).length > 0)
+      options.onMissingDisplays?.();
 
     readyTimer = setTimeout(() => {
       fail(new Error('The capture window did not become ready. Please try again.'));

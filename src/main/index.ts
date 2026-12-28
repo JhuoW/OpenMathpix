@@ -33,6 +33,7 @@ import { saveWithShortcut } from './shortcuts';
 import { initDb } from './db';
 import { registerIpcHandlers } from './ipc';
 import { startSnip } from './capture';
+import { applyCaptureMode, handleMissingDisplays } from './capture-mode';
 import {
   disposeMfr,
   localModels,
@@ -52,7 +53,12 @@ import { flushBeforeQuit } from './shutdown';
 import { attachTextContextMenu } from './text-context-menu';
 import { showAboutWindow } from './about';
 import { checkForUpdates, checkForUpdatesInBackground, runPendingInstaller } from './updates';
-import { setLaunchAtLogin, startedAtLogin, syncLaunchAtLogin } from './login-item';
+import {
+  setLaunchAtLogin,
+  START_HIDDEN_ARG,
+  startedAtLogin,
+  syncLaunchAtLogin,
+} from './login-item';
 import {
   createApplicationMenuTemplate,
   createTrayMenuTemplate,
@@ -71,6 +77,7 @@ let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let isQuitting = false;
 let quitPending = false;
+let restartOnQuit = false;
 let ipcOperations: { waitForIdle(timeoutMs?: number): Promise<boolean> } | undefined;
 let updateSettings: ((updates: Partial<AppSettings>) => Promise<AppSettings>) | undefined;
 let menuLanguage: AppSettings['language'] | undefined;
@@ -127,6 +134,9 @@ app.on('web-contents-created', (_event, contents) => {
 if (process.platform === 'win32') {
   app.setAppUserModelId(app.isPackaged ? 'com.openmathpix.app' : 'com.openmathpix.app.dev');
 }
+
+// Windows: capture the screen in the way that reaches every monitor of this computer.
+applyCaptureMode();
 
 // Linux (Wayland sessions): apps may register global shortcuts only through the desktop portal.
 if (globalThis.__OPENMATHPIX_LINUX__ && process.platform === 'linux')
@@ -303,7 +313,14 @@ function snip(): Promise<void> {
   return startSnip(mainWindow, {
     afterSnip: () => getSettings().afterSnip,
     transparent: getSettings().transparentSnip,
+    onMissingDisplays: () => void handleMissingDisplays(restart).catch(console.warn),
   });
+}
+
+/** Exit as usual, saving everything, and start again. */
+function restart(): void {
+  restartOnQuit = true;
+  app.quit();
 }
 
 function triggerSnip(): void {
@@ -536,6 +553,9 @@ app.on('will-quit', () => {
   disposeMfr();
   // A downloaded update the user chose to install starts once everything is saved.
   runPendingInstaller();
+  // The user asked for this restart: show the window even if the app had started hidden.
+  if (restartOnQuit)
+    app.relaunch({ args: process.argv.slice(1).filter((arg) => arg !== START_HIDDEN_ARG) });
   tray?.destroy();
   tray = null;
 });
@@ -582,6 +602,8 @@ app.on('before-quit', (event) => {
       showMainWindow();
     } finally {
       quitPending = false;
+      // Staying in the app also cancels a restart; a later exit must be a plain exit.
+      if (!isQuitting) restartOnQuit = false;
     }
   })();
 });

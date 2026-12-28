@@ -14,6 +14,8 @@ let popup: BrowserWindow | null = null;
 let loaded = false;
 let pending: PopupContent | null = null;
 let onOpen: () => void = () => {};
+/** What clicking the current popup does instead of opening the main window. */
+let onClick: (() => void) | undefined;
 
 function deliver(): void {
   if (!popup || popup.isDestroyed() || !loaded || !pending) return;
@@ -27,13 +29,15 @@ export function closePopup(): void {
   popup = null;
   loaded = false;
   pending = null;
+  onClick = undefined;
 }
 
-export function showPopup(content: PopupContent): void {
+export function showPopup(content: PopupContent, click?: () => void): void {
   // Show it on the display the user is working on, i.e. where the snip was taken.
   const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const bounds = popupBounds(display.workArea);
   pending = content;
+  onClick = click;
   if (popup && !popup.isDestroyed()) {
     popup.setBounds(bounds);
     deliver();
@@ -89,7 +93,8 @@ export function registerPopup(open: () => void): void {
   onOpen = open;
   ipcMain.on(IPC.POPUP_ACTION, (event, action: PopupAction) => {
     if (!popup || popup.isDestroyed() || event.sender !== popup.webContents) return;
+    const clicked = onClick ?? onOpen;
     closePopup();
-    if (action === 'open') onOpen();
+    if (action === 'open') clicked();
   });
 }
