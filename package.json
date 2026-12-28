@@ -1,6 +1,6 @@
 {
   "name": "openmathpix",
-  "version": "2026.12.14",
+  "version": "2026.12.29",
   "license": "AGPL-3.0-only",
   "description": "Snip any formula on screen and get LaTeX, with AI models running on your own computer.",
   "main": "./out/main/index.js",
