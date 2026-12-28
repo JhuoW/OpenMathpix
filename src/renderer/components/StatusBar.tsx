@@ -2,6 +2,7 @@ import React from 'react';
 import { useAppStore } from '../store';
 import { useI18n } from '../hooks/useI18n';
 import { engineIsActive } from '../engine-status';
+import { isScreenCapturePermissionError } from '../../shared/errors';
 
 export default function StatusBar() {
   const { t, message } = useI18n();
@@ -83,7 +84,9 @@ export default function StatusBar() {
 
       <div>
         {isRecognizing && <span className="animate-pulse">{t('Recognizing...')}</span>}
-        {error && <span className="text-red-500">{message(error)}</span>}
+        {error && !isScreenCapturePermissionError(error) && (
+          <span className="text-red-500">{message(error)}</span>
+        )}
         {!isRecognizing && !error && (
           <span>
             {checking

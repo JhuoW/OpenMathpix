@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { validateSettingsUpdates } from '../src/shared/settings';
+import {
+  defaultSnipHotkey,
+  migrateMacOSDefaultSnipHotkey,
+  validateSettingsUpdates,
+} from '../src/shared/settings';
 import { saveWithShortcut } from '../src/main/shortcuts';
 
 test('settings accept local endpoints, normalize text, and allow clearing a token', () => {
@@ -51,6 +55,24 @@ test('custom model storage is preserved without changing the selected model dire
 test('local OCR settings need no cloud credentials', () => {
   assert.deepEqual(validateSettingsUpdates({ ocrEngine: 'mfr' }), { ocrEngine: 'mfr' });
   assert.deepEqual(validateSettingsUpdates({ ocrEngine: 'paddleocr' }), { ocrEngine: 'paddleocr' });
+});
+
+test('the default macOS snip shortcut avoids Command-Shift-S and migrates the previous default', () => {
+  assert.equal(defaultSnipHotkey('darwin'), 'Control+Shift+S');
+  assert.equal(defaultSnipHotkey('win32'), 'CommandOrControl+Shift+S');
+  assert.equal(defaultSnipHotkey('linux'), 'CommandOrControl+Shift+S');
+  assert.deepEqual(migrateMacOSDefaultSnipHotkey('CommandOrControl+Shift+S', false), {
+    hotkey: 'Control+Shift+S',
+    migrationApplied: true,
+  });
+  assert.deepEqual(migrateMacOSDefaultSnipHotkey('CommandOrControl+Shift+X', false), {
+    hotkey: 'CommandOrControl+Shift+X',
+    migrationApplied: true,
+  });
+  assert.deepEqual(migrateMacOSDefaultSnipHotkey('CommandOrControl+Shift+S', true), {
+    hotkey: 'CommandOrControl+Shift+S',
+    migrationApplied: true,
+  });
 });
 
 function registry(accept = true) {

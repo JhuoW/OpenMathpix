@@ -1,6 +1,25 @@
 import type { AppSettings } from './types';
 import { LATEX_COPY_STYLES } from './latex-copy';
 
+const LEGACY_DEFAULT_SNIP_HOTKEY = 'CommandOrControl+Shift+S';
+
+export function defaultSnipHotkey(platform: string): string {
+  // Avoid Command+Shift+S, which commonly means Save As on macOS.
+  return platform === 'darwin' ? 'Control+Shift+S' : LEGACY_DEFAULT_SNIP_HOTKEY;
+}
+
+/** Update only the shipped default once, so custom shortcuts and later user changes survive. */
+export function migrateMacOSDefaultSnipHotkey(
+  hotkey: string,
+  migrationApplied: boolean,
+): { hotkey: string; migrationApplied: boolean } {
+  if (migrationApplied) return { hotkey, migrationApplied };
+  return {
+    hotkey: hotkey === LEGACY_DEFAULT_SNIP_HOTKEY ? defaultSnipHotkey('darwin') : hotkey,
+    migrationApplied: true,
+  };
+}
+
 /** Validate at the IPC boundary as well as in the settings form. */
 export function validateSettingsUpdates(input: unknown): Partial<AppSettings> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {

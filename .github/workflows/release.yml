@@ -14,6 +14,7 @@ jobs:
       contents: write
     env:
       RELEASE_TAG: ${{ github.ref_name }}
+      ONNXRUNTIME_NODE_INSTALL: skip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

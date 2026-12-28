@@ -79,6 +79,7 @@ export function getNativeText(language: Language) {
 export interface MenuActions {
   changeLanguage(language: Language): void;
   snip(): void;
+  hideToMenuBar(): void;
   open(): void;
   settings(): void;
   result(): void;
@@ -113,8 +114,15 @@ export function createApplicationMenuTemplate(
         { label: text.hide, role: 'hide' },
         { label: text.hideOthers, role: 'hideOthers' },
         { label: text.unhide, role: 'unhide' },
+        // Keep Command-Q available without quitting the menu-bar app; Exit remains explicit.
+        // TODO: Localize this macOS-only menu action when translation work is in scope.
+        {
+          label: 'Hide to Menu Bar',
+          accelerator: 'Command+Q',
+          click: actions.hideToMenuBar,
+        },
         { type: 'separator' },
-        { label: text.quit, accelerator: 'Command+Q', click: actions.quit },
+        { label: text.quit, click: actions.quit },
       ],
     });
   }

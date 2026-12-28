@@ -25,6 +25,10 @@ extraResources:
     to: tray.png
   - from: build/tray@2x.png
     to: tray@2x.png
+mac:
+  extendInfo:
+    NSScreenCaptureUsageDescription: >-
+      OpenMathpix captures your screen so you can select a formula for recognition.
 win:
   icon: build/icon.ico
   target:

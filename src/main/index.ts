@@ -52,7 +52,12 @@ import { createWindowCloseHandler } from './window-close';
 import { flushBeforeQuit } from './shutdown';
 import { attachTextContextMenu } from './text-context-menu';
 import { showAboutWindow } from './about';
-import { checkForUpdates, checkForUpdatesInBackground, runPendingInstaller } from './updates';
+import {
+  checkForUpdates,
+  checkForUpdatesInBackground,
+  isUpdateInstallPending,
+  runPendingInstaller,
+} from './updates';
 import {
   setLaunchAtLogin,
   START_HIDDEN_ARG,
@@ -65,6 +70,9 @@ import {
   getNativeText,
 } from './native-menus';
 import { linuxCommand, withDisplayIds, type LinuxCommand } from './linux-desktop';
+import { shouldBackgroundMacQuit } from './mac-app-lifecycle';
+
+const DOCK_HIDE_COOLDOWN_MS = 1100;
 
 // Ensure only one instance runs at a time
 const gotLock = app.requestSingleInstanceLock();
@@ -78,6 +86,9 @@ let tray: Tray | null = null;
 let isQuitting = false;
 let quitPending = false;
 let restartOnQuit = false;
+let explicitExitRequested = false;
+let lastDockVisibilityChange = 0;
+let dockHideTimer: ReturnType<typeof setTimeout> | undefined;
 let ipcOperations: { waitForIdle(timeoutMs?: number): Promise<boolean> } | undefined;
 let updateSettings: ((updates: Partial<AppSettings>) => Promise<AppSettings>) | undefined;
 let menuLanguage: AppSettings['language'] | undefined;
@@ -107,6 +118,43 @@ function showMainWindow(): void {
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
+}
+
+function showDockIcon(): void {
+  if (process.platform !== 'darwin' || !app.dock) return;
+  clearTimeout(dockHideTimer);
+  dockHideTimer = undefined;
+  lastDockVisibilityChange = Date.now();
+  if (app.dock.isVisible()) return;
+  void app.dock.show().catch((error) => console.warn('Could not show the Dock icon:', error));
+}
+
+/** Hide only the Dock entry; the tray process and its menu remain available. */
+function hideDockIcon(): void {
+  if (process.platform !== 'darwin' || !app.dock?.isVisible()) return;
+  // Electron may ignore dock.hide() calls made within one second of another Dock action.
+  const delay = Math.max(0, DOCK_HIDE_COOLDOWN_MS - (Date.now() - lastDockVisibilityChange));
+  if (delay > 0) {
+    clearTimeout(dockHideTimer);
+    dockHideTimer = setTimeout(() => {
+      dockHideTimer = undefined;
+      if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) hideDockIcon();
+    }, delay);
+    return;
+  }
+  app.dock.hide();
+  lastDockVisibilityChange = Date.now();
+}
+
+function hideToMenuBar(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.close();
+}
+
+function requestExit(): void {
+  // Only the explicit Exit command should let macOS terminate the menu-bar process.
+  explicitExitRequested = true;
+  app.quit();
 }
 
 app.on('second-instance', (_event, argv) => {
@@ -168,7 +216,7 @@ function createMainWindow(): BrowserWindow {
       contextIsolation: true,
     },
   });
-
+  win.on('show', showDockIcon);
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL);
   } else {
@@ -185,6 +233,7 @@ function createMainWindow(): BrowserWindow {
     )
       return;
     if (!startedAtLogin()) win.show();
+    else hideDockIcon();
   });
   attachTextContextMenu(win, () => getSettings().language);
 
@@ -195,6 +244,7 @@ function createMainWindow(): BrowserWindow {
       isDestroyed: () => win.isDestroyed(),
       hide: () => {
         win.hide();
+        hideDockIcon();
         // The window vanishing could look like an exit: say once where the app went.
         if (takeFirstTrayHint()) showTrayHint();
       },
@@ -255,6 +305,7 @@ function refreshNativeMenus(): void {
       });
     },
     snip: triggerSnip,
+    hideToMenuBar,
     open: showMainWindow,
     settings: () => {
       showMainWindow();
@@ -297,7 +348,7 @@ function refreshNativeMenus(): void {
       });
       void shell.openExternal(url).catch(() => undefined);
     },
-    quit: () => app.quit(),
+    quit: requestExit,
   };
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(createApplicationMenuTemplate(language, process.platform, actions)),
@@ -548,6 +599,7 @@ app.on('window-all-closed', () => {
 app.on('activate', showMainWindow);
 
 app.on('will-quit', () => {
+  clearTimeout(dockHideTimer);
   globalShortcut.unregisterAll();
   updateChecks?.stop();
   disposeMfr();
@@ -562,6 +614,20 @@ app.on('will-quit', () => {
 
 app.on('before-quit', (event) => {
   if (isQuitting || !gotLock || !mainWindow || mainWindow.isDestroyed()) return;
+  // Native Quit backgrounds to the tray; explicit Exit, restart, and update install really quit.
+  if (
+    shouldBackgroundMacQuit({
+      platform: process.platform,
+      explicitExit: explicitExitRequested,
+      restarting: restartOnQuit,
+      installingUpdate: isUpdateInstallPending(),
+    })
+  ) {
+    event.preventDefault();
+    mainWindow.hide();
+    hideDockIcon();
+    return;
+  }
   event.preventDefault();
   if (quitPending) return;
   quitPending = true;
@@ -603,7 +669,10 @@ app.on('before-quit', (event) => {
     } finally {
       quitPending = false;
       // Staying in the app also cancels a restart; a later exit must be a plain exit.
-      if (!isQuitting) restartOnQuit = false;
+      if (!isQuitting) {
+        restartOnQuit = false;
+        explicitExitRequested = false;
+      }
     }
   })();
 });

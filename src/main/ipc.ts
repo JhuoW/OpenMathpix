@@ -74,6 +74,14 @@ export function registerIpcHandlers(
     }
   }
   ipcMain.handle(IPC.START_SNIP, () => actions.snip());
+  ipcMain.handle(IPC.OPEN_SCREEN_RECORDING_SETTINGS, async () => {
+    if (process.platform !== 'darwin') {
+      throw new Error('Screen Recording settings are only available on macOS.');
+    }
+    await shell.openExternal(
+      'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
+    );
+  });
   ipcMain.handle(IPC.HOTKEY_STATUS, (_event, retry: unknown) =>
     actions.hotkeyStatus(retry === true),
   );

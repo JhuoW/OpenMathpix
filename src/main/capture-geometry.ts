@@ -28,8 +28,61 @@ export function overlayWindowOptions(
     minimizable: false,
     maximizable: false,
     fullscreen: platform === 'linux',
-    simpleFullscreen: platform === 'darwin',
+    simpleFullscreen: false,
     hasShadow: false,
+    ...(platform === 'darwin' ? { roundedCorners: false } : {}),
+  };
+}
+
+interface MacDisplayGeometry {
+  bounds: Bounds;
+  workArea: Bounds;
+  scaleFactor: number;
+}
+
+/**
+ * Exclude only the macOS menu bar from the snip; retain the full-width Dock area below it.
+ * Electron reports the menu-bar inset in DIP, while desktopCapturer returns native pixels.
+ */
+export function macSnipGeometry(
+  display: MacDisplayGeometry,
+  imageSize: { width: number; height: number },
+): { overlayBounds: Bounds; imageCropBounds: Bounds } | null {
+  const { bounds, workArea, scaleFactor } = display;
+  const menuBarInset = workArea.y - bounds.y;
+  if (
+    !Number.isFinite(scaleFactor) ||
+    scaleFactor <= 0 ||
+    ![bounds.x, bounds.y, bounds.width, bounds.height, workArea.y, menuBarInset].every(
+      Number.isFinite,
+    ) ||
+    bounds.width <= 0 ||
+    bounds.height <= 0 ||
+    menuBarInset < 0 ||
+    menuBarInset >= bounds.height ||
+    !Number.isFinite(imageSize.width) ||
+    !Number.isFinite(imageSize.height) ||
+    imageSize.width <= 0 ||
+    imageSize.height <= 0
+  ) {
+    return null;
+  }
+
+  const cropTop = Math.round(menuBarInset * scaleFactor);
+  if (cropTop >= imageSize.height) return null;
+  return {
+    overlayBounds: {
+      x: bounds.x,
+      y: workArea.y,
+      width: bounds.width,
+      height: bounds.height - menuBarInset,
+    },
+    imageCropBounds: {
+      x: 0,
+      y: cropTop,
+      width: imageSize.width,
+      height: imageSize.height - cropTop,
+    },
   };
 }
 

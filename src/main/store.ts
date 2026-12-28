@@ -1,7 +1,11 @@
 import Store from 'electron-store';
 import { safeStorage } from 'electron';
 import type { AppSettings } from '../shared/types';
-import { validateSettingsUpdates } from '../shared/settings';
+import {
+  defaultSnipHotkey,
+  migrateMacOSDefaultSnipHotkey,
+  validateSettingsUpdates,
+} from '../shared/settings';
 import { cloudConfigurationFingerprint, type CloudEngine } from './engine-configuration';
 import { installerLanguageUpdate, type InstallerLanguage } from './installer-language';
 import { languageForLocales } from './linux-desktop';
@@ -20,7 +24,7 @@ const defaults = {
   mfrDownloadDirectory: '',
   apiUrl: '',
   pipeline: 'PP-StructureV3' as const,
-  snipHotkey: 'CommandOrControl+Shift+S',
+  snipHotkey: defaultSnipHotkey(process.platform),
   defaultOutputFormat: 'latex' as const,
   historyLimit: 100,
   theme: 'system' as const,
@@ -54,8 +58,27 @@ type StoredSettings = Omit<AppSettings, 'accessToken'> & {
   systemLanguageApplied?: boolean;
   /** Windows: DirectX does not capture every monitor here, so start with GDI (capture-mode.ts). */
   gdiCapture?: boolean;
+  macSnipHotkeyMigrated?: boolean;
 };
 const store = new Store<StoredSettings>({ defaults });
+
+if (process.platform === 'darwin') {
+  const migration = migrateMacOSDefaultSnipHotkey(
+    store.get('snipHotkey'),
+    store.get('macSnipHotkeyMigrated') === true,
+  );
+  if (!store.get('macSnipHotkeyMigrated') || migration.hotkey !== store.get('snipHotkey')) {
+    try {
+      store.set({
+        snipHotkey: migration.hotkey,
+        macSnipHotkeyMigrated: migration.migrationApplied,
+      });
+    } catch (error) {
+      // A read-only profile must not prevent startup; the next writable run can retry migration.
+      console.warn('Could not migrate the macOS default snip shortcut:', error);
+    }
+  }
+}
 
 export function getLastUpdateCheck(): number | undefined {
   const value = store.get('lastUpdateCheck');

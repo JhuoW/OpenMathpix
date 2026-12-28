@@ -1,6 +1,7 @@
 // IPC channel names
 export const IPC = {
   START_SNIP: 'snip:start',
+  OPEN_SCREEN_RECORDING_SETTINGS: 'screen-capture:open-settings',
   SNIP_CAPTURED: 'snip:captured',
   SNIP_ERROR: 'snip:error',
   NAVIGATE: 'app:navigate',

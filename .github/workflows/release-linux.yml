@@ -31,6 +31,7 @@ jobs:
       # The pushed tag, or the tag given to a manual run. `npm run check` rejects a tag that
       # does not match package.json before anything is built; empty skips that check.
       RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+      ONNXRUNTIME_NODE_INSTALL: skip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

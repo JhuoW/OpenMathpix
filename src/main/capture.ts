@@ -4,6 +4,7 @@ import {
   screen,
   ipcMain,
   nativeImage,
+  systemPreferences,
   type NativeImage,
 } from 'electron';
 import path from 'path';
@@ -11,6 +12,7 @@ import { IPC } from '../shared/types';
 import type { AfterSnipAction, ScreenCapture, SnipSelection } from '../shared/types';
 import {
   captureSizes,
+  macSnipGeometry,
   nativeSize,
   normalizedCropBounds,
   overlayWindowOptions,
@@ -19,6 +21,7 @@ import {
 import { matchCapturesToDisplays } from './display-marker';
 import { missingDisplays } from './display-match';
 import { afterSnipWindow, isOnScreen } from './snip-window';
+import { getScreenSources, macScreenCaptureFailureMessage } from './capture-permission';
 
 interface Overlay {
   window: BrowserWindow;
@@ -185,17 +188,30 @@ export async function startSnip(
     const displays = screen.getAllDisplays();
     if (displays.length === 0) throw new Error('No display is available for screen capture.');
     // Capture each display at its own resolution (one request per distinct resolution).
-    const capturesBySize = new Map(
-      await Promise.all(
-        captureSizes(displays).map(
-          async (size) =>
-            [
-              sizeKey(size),
-              await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size }),
-            ] as const,
+    const sizes = captureSizes(displays);
+    const getSources = (size: { width: number; height: number }) =>
+      getScreenSources(
+        process.platform,
+        () => systemPreferences.getMediaAccessStatus('screen'),
+        () => desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size }),
+      );
+    let capturesBySize: Map<string, Electron.DesktopCapturerSource[]>;
+    if (process.platform === 'darwin') {
+      const [firstSize, ...remainingSizes] = sizes;
+      if (!firstSize) throw new Error('No display is available for screen capture.');
+      // The first request may trigger macOS consent; do not race multiple permission prompts.
+      const firstSources = await getSources(firstSize);
+      const remainingCaptures = await Promise.all(
+        remainingSizes.map(async (size) => [sizeKey(size), await getSources(size)] as const),
+      );
+      capturesBySize = new Map([[sizeKey(firstSize), firstSources], ...remainingCaptures]);
+    } else {
+      capturesBySize = new Map(
+        await Promise.all(
+          sizes.map(async (size) => [sizeKey(size), await getSources(size)] as const),
         ),
-      ),
-    );
+      );
+    }
     // Windows only: without DirectX capture, Electron does not say which display a capture shows.
     const captures = [...capturesBySize.values()].flat();
     const captureIds =
@@ -219,15 +235,30 @@ export async function startSnip(
         sources.find((s) => s.id === captureIds?.get(display.id)) ??
         (displays.length === 1 && sources.length === 1 ? sources[0] : undefined);
       if (!source || source.thumbnail.isEmpty()) continue;
+      let overlayBounds = display.bounds;
+      let image = source.thumbnail;
+      if (process.platform === 'darwin') {
+        // Remove only the menu bar; full display bounds below keep the Dock in the snip.
+        const geometry = macSnipGeometry(display, source.thumbnail.getSize());
+        if (!geometry) {
+          throw new Error('Could not determine the menu bar offset for screen capture.');
+        }
+        // Use matching window and image bounds so the Dock stays shaded and selectable.
+        overlayBounds = geometry.overlayBounds;
+        image = source.thumbnail.crop(geometry.imageCropBounds);
+      }
+      if (image.isEmpty()) {
+        throw new Error('The usable display area capture is empty.');
+      }
       const capture: ScreenCapture = {
         // JPEG encodes several times faster than PNG for a full display. It is only shown
         // behind the selection; the recognized region is cropped from the lossless image.
-        dataUrl: `data:image/jpeg;base64,${source.thumbnail.toJPEG(92).toString('base64')}`,
-        bounds: display.bounds,
+        dataUrl: `data:image/jpeg;base64,${image.toJPEG(92).toString('base64')}`,
+        bounds: overlayBounds,
         displayId: String(display.id),
       };
       const window = new BrowserWindow({
-        ...overlayWindowOptions(display.bounds, process.platform),
+        ...overlayWindowOptions(overlayBounds, process.platform),
         show: false,
         webPreferences: {
           preload: path.join(__dirname, '../preload/index.js'),
@@ -238,12 +269,13 @@ export async function startSnip(
       overlays.set(window.webContents.id, {
         window,
         capture,
-        image: source.thumbnail,
+        image,
         ready: false,
       });
       // Windows sizes a new window with the creating display's scale factor. Once the window
       // is on its own display, apply the bounds again so mixed-DPI displays are fully covered.
       if (process.platform === 'win32') window.setBounds(display.bounds);
+      // The screen-saver level also keeps the overlay above fullscreen app windows.
       window.setAlwaysOnTop(true, 'screen-saver');
       window.on('closed', () => finish());
       window.webContents.on('render-process-gone', () => {
@@ -251,10 +283,13 @@ export async function startSnip(
       });
     }
     if (overlays.size === 0) {
+      // Empty thumbnails can signal backend failure too; only permission state justifies recovery guidance.
       throw new Error(
         process.platform === 'win32'
           ? 'Windows did not provide a screen capture. Try again, or press Win+Shift+S and paste it with Ctrl+V.'
-          : 'Unable to capture a display. Check screen recording permissions and try again.',
+          : process.platform === 'darwin'
+            ? macScreenCaptureFailureMessage(systemPreferences.getMediaAccessStatus('screen'))
+            : 'Unable to capture a display. Check screen recording permissions and try again.',
       );
     }
 

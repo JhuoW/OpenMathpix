@@ -191,3 +191,13 @@ test('a failed screen capture is explained in both languages, for Windows withou
     '无法截取屏幕，请检查屏幕录制权限后重试。',
   );
 });
+
+// TODO: Enable when translations are implemented.
+// test('macOS screen recording recovery is localized and offers a settings action', () => {
+//   assert.equal(
+//     localizeError('en', SCREEN_CAPTURE_PERMISSION_ERROR),
+//     SCREEN_CAPTURE_PERMISSION_ERROR,
+//   );
+//   assert.match(localizeError('zh-CN', SCREEN_CAPTURE_PERMISSION_ERROR), /隐私与安全性.*屏幕录制/);
+//   assert.equal(translate('zh-CN', 'Open Screen Recording Settings'), '打开屏幕录制设置');
+// });

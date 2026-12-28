@@ -13,6 +13,7 @@ function setup(language: 'en' | 'zh-CN' = 'en') {
   const actions: MenuActions = {
     changeLanguage: (value) => calls.push(value),
     snip: () => calls.push('snip'),
+    hideToMenuBar: () => calls.push('hideToMenuBar'),
     open: () => calls.push('open'),
     settings: () => calls.push('settings'),
     result: () => calls.push('result'),
@@ -106,6 +107,36 @@ test('language changes, Help actions, and tray controls have Chinese labels', ()
   );
   for (const item of tray) if (item.click) (item.click as () => void)();
   assert.deepEqual(calls.slice(1), ['open', 'snip', 'settings', 'quit']);
+});
+
+test('macOS Command-Q hides to the menu bar while Exit remains an explicit action', () => {
+  const { actions, calls } = setup();
+  const macMenu = createApplicationMenuTemplate('en', 'darwin', actions);
+  const applicationMenu = macMenu[0].submenu as MenuItemConstructorOptions[];
+  const hide = applicationMenu.find((item) => item.label === 'Hide to Menu Bar');
+  const quit = applicationMenu.find((item) => item.label === 'Exit');
+  assert.ok(hide);
+  assert.equal(hide.accelerator, 'Command+Q');
+  (hide.click as () => void)();
+  assert.deepEqual(calls, ['hideToMenuBar']);
+  assert.ok(quit);
+  assert.equal(quit.accelerator, undefined);
+  assert.equal(typeof quit.click, 'function');
+});
+
+test('macOS menus keep snip actions available without extra instructions', () => {
+  const { actions } = setup();
+  const menu = createApplicationMenuTemplate('en', 'darwin', actions);
+  const file = menu.find((item) => item.id === 'file')!.submenu as MenuItemConstructorOptions[];
+  const tray = createTrayMenuTemplate('en', actions);
+  assert.deepEqual(
+    file.map((item) => item.label),
+    ['New Snip', 'Recognize Clipboard Image'],
+  );
+  assert.deepEqual(
+    tray.filter((item) => item.type !== 'separator').map((item) => item.label),
+    ['Show Main Window', 'New Snip', 'Settings…', 'Exit'],
+  );
 });
 
 const editFlags = {

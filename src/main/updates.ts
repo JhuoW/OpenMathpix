@@ -161,6 +161,10 @@ export function installUpdate(): { started: boolean; file?: string } {
   return { started: true };
 }
 
+export function isUpdateInstallPending(): boolean {
+  return installOnQuit && Boolean(installer);
+}
+
 export function runPendingInstaller(): void {
   if (!installOnQuit || !installer) return;
   installOnQuit = false;

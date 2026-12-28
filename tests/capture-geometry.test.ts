@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   captureSizes,
+  macSnipGeometry,
   nativeSize,
   normalizedCropBounds,
   overlayWindowOptions,
@@ -36,12 +37,59 @@ test('each display is captured at its own resolution, never upscaled to the larg
   assert.deepEqual(captureSizes([primary, { ...primary }]), [{ width: 1920, height: 1080 }]);
 });
 
-test('Linux keeps a fullscreen overlay and macOS uses simple fullscreen', () => {
+test('Linux fullscreen and macOS rectangular overlay options stay platform-specific', () => {
   const bounds = { x: 0, y: 0, width: 1920, height: 1080 };
   assert.equal(overlayWindowOptions(bounds, 'linux').fullscreen, true);
   const mac = overlayWindowOptions(bounds, 'darwin');
   assert.equal(mac.fullscreen, false);
-  assert.equal(mac.simpleFullscreen, true);
+  assert.equal(mac.simpleFullscreen, false);
+  assert.equal(mac.roundedCorners, false);
+  assert.equal(mac.type, undefined);
+});
+
+test('macOS snip geometry removes only the menu bar and keeps the Dock selectable', () => {
+  assert.deepEqual(
+    macSnipGeometry(
+      {
+        bounds: { x: 0, y: 0, width: 1440, height: 900 },
+        workArea: { x: 72, y: 24, width: 1368, height: 840 },
+        scaleFactor: 2,
+      },
+      { width: 2880, height: 1800 },
+    ),
+    {
+      overlayBounds: { x: 0, y: 24, width: 1440, height: 876 },
+      imageCropBounds: { x: 0, y: 48, width: 2880, height: 1752 },
+    },
+  );
+});
+
+test('macOS snip geometry handles negative display origins and invalid geometry', () => {
+  assert.deepEqual(
+    macSnipGeometry(
+      {
+        bounds: { x: -1440, y: 0, width: 1440, height: 900 },
+        workArea: { x: -1440, y: 24, width: 1440, height: 840 },
+        scaleFactor: 1,
+      },
+      { width: 1440, height: 900 },
+    ),
+    {
+      overlayBounds: { x: -1440, y: 24, width: 1440, height: 876 },
+      imageCropBounds: { x: 0, y: 24, width: 1440, height: 876 },
+    },
+  );
+  assert.equal(
+    macSnipGeometry(
+      {
+        bounds: { x: 0, y: 0, width: 1440, height: 900 },
+        workArea: { x: 0, y: 24, width: 1440, height: 840 },
+        scaleFactor: 0,
+      },
+      { width: 1440, height: 900 },
+    ),
+    null,
+  );
 });
 
 test('normalized crop uses actual image resolution independently of display DPI', () => {
