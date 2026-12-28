@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { copyTextFor, formatLatexForCopy, latexFormulas } from '../src/shared/latex-copy';
+import katex from 'katex';
+import {
+  copyTextFor,
+  formatLatexForCopy,
+  inlineLatex,
+  latexFormulas,
+  trimLatex,
+} from '../src/shared/latex-copy';
 import { latexToMathML, rendersAlike } from '../src/renderer/mathml';
 import { SAMPLE_FORMULA_LATEX } from '../src/shared/sample-formula';
 
@@ -26,6 +33,27 @@ test('several cloud formulas are wrapped individually and stay separated', () =>
   // Bare formulas cannot be concatenated, so plain copying keeps display blocks.
   assert.equal(formatLatexForCopy(latex, 'plain', noMathML), '$$\na\n$$\n\n$$\nb\n$$');
   assert.equal(formatLatexForCopy('', 'inline', noMathML), '');
+});
+
+test('a formula in split rows also works as inline math', () => {
+  const latex = String.raw`\begin{split}a&=b\\&=c\end{split}`;
+  const inline = String.raw`\begin{aligned}a&=b\\&=c\end{aligned}`;
+  const draw = (source: string) => katex.renderToString(source, { throwOnError: true });
+  assert.throws(() => draw(latex), /display mode/);
+  assert.equal(inlineLatex(latex), inline);
+  assert.doesNotThrow(() => draw(inline));
+  assert.equal(formatLatexForCopy(latex, 'inline', noMathML), `$${inline}$`);
+  // Where split is valid it stays as the model wrote it.
+  assert.equal(formatLatexForCopy(latex, 'display', noMathML), `$$\n${latex}\n$$`);
+  assert.equal(formatLatexForCopy(latex, 'plain', noMathML), latex);
+});
+
+test('a control space at the end is removed as a whole', () => {
+  assert.equal(trimLatex(String.raw` x=1,\ `), 'x=1,');
+  assert.equal(formatLatexForCopy('x=1\\ ', 'inline', noMathML), '$x=1$');
+  // Neither a row break nor a control space inside the formula is touched.
+  assert.equal(trimLatex('a\\\\ '), 'a\\\\');
+  assert.equal(trimLatex(String.raw`a\ b`), String.raw`a\ b`);
 });
 
 test('Markdown and text tabs are copied as shown', () => {

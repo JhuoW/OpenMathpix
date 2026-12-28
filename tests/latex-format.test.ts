@@ -34,6 +34,12 @@ test('a space that ends a control word is never removed', () => {
   assert.equal(cleanLatex('a \\ b'), 'a\\ b');
 });
 
+test('a control space at the end does not leave a lone backslash', () => {
+  assert.equal(cleanLatex('x = 1 \\ '), 'x=1');
+  assert.equal(cleanLatex('x = 1 , \\ '), 'x=1,');
+  assert.equal(cleanLatex('a \\ b \\ '), 'a\\ b');
+});
+
 test('text arguments keep their spacing', () => {
   assert.equal(cleanLatex('x = 1 \\text { if } y'), 'x=1\\text{ if }y');
   assert.equal(cleanLatex('\\mbox { a  b }'), '\\mbox{ a  b }');

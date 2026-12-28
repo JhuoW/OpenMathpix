@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import katex from 'katex';
 import sharp from 'sharp';
 import {
   findInstaller,
@@ -89,6 +90,22 @@ test('formulas become standalone SVG and white-background PNG images', async () 
     () => formulaSvg('  '),
     (error: Error) => error.message === RENDER_ERROR,
   );
+});
+
+test('commands that the preview draws also work in pictures', async () => {
+  const formulas = [
+    String.raw`\bm{\theta}^{*}=\argmin_{\bm{\theta}}\|\bm{y}-\bm{X}\bm{\theta}\|^{2}`,
+    String.raw`A^{\dag}=\llbracket x\rrbracket\in\R^{n}\colonequals\N\cup\Z`,
+    String.raw`\oiint_{S}\bold{E}\cdot d\bold{A}=2.5\,\AA`,
+    String.raw`\Beta\Chi\Epsilon\Nu\enskip x\medspace y\thickspace z`,
+  ];
+  for (const latex of formulas) {
+    const preview = katex.renderToString(latex, { displayMode: true, throwOnError: true });
+    assert.match(preview, /katex/);
+    assert.match(await formulaSvg(latex), /<svg/, latex);
+  }
+  // A bold symbol is drawn differently from a plain one.
+  assert.notEqual(await formulaSvg(String.raw`\bm{x}`), await formulaSvg('x'));
 });
 
 test('a sign-in start is recognised from its argument', () => {

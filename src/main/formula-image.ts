@@ -9,6 +9,64 @@ export const MAX_IMAGE_LATEX = 20_000;
 export const RENDER_ERROR =
   'This LaTeX cannot be turned into an image. Check the source for errors.';
 
+/**
+ * Commands that the preview (KaTeX) knows and MathJax does not, defined as KaTeX draws them.
+ * Without these, a correct formula with e.g. bold symbols (\bm) could not become a picture.
+ */
+const MACROS: Record<string, string | [string, number]> = {
+  bm: ['\\boldsymbol{#1}', 1],
+  bold: ['\\mathbf{#1}', 1],
+  textmd: ['\\text{#1}', 1],
+  underbar: ['\\underline{\\text{#1}}', 1],
+  widecheck: ['\\check{#1}', 1],
+  overrightharpoon: ['\\overset{\\rightharpoonup}{#1}', 1],
+  operatornamewithlimits: ['\\operatorname*{#1}', 1],
+  argmin: '\\operatorname*{arg\\,min}',
+  argmax: '\\operatorname*{arg\\,max}',
+  ch: '\\operatorname{ch}',
+  th: '\\operatorname{th}',
+  R: '\\mathbb{R}',
+  N: '\\mathbb{N}',
+  Z: '\\mathbb{Z}',
+  reals: '\\mathbb{R}',
+  Reals: '\\mathbb{R}',
+  real: '\\Re',
+  Alpha: '\\mathrm{A}',
+  Beta: '\\mathrm{B}',
+  Epsilon: '\\mathrm{E}',
+  Zeta: '\\mathrm{Z}',
+  Eta: '\\mathrm{H}',
+  Iota: '\\mathrm{I}',
+  Kappa: '\\mathrm{K}',
+  Mu: '\\mathrm{M}',
+  Nu: '\\mathrm{N}',
+  Omicron: '\\mathrm{O}',
+  Rho: '\\mathrm{P}',
+  Tau: '\\mathrm{T}',
+  Chi: '\\mathrm{X}',
+  llbracket: '\\mathopen{[\\mkern-3.2mu[}',
+  rrbracket: '\\mathclose{]\\mkern-3.2mu]}',
+  lang: '\\langle',
+  rang: '\\rangle',
+  dag: '\\dagger',
+  ddag: '\\ddagger',
+  empty: '\\emptyset',
+  colonequals: '\\coloneqq',
+  vcentcolon: '\\mathrel{:}',
+  oiint: '\\mathop{\\unicode{x222F}}\\nolimits',
+  AA: '\\mathring{\\mathrm{A}}',
+  P: '\\unicode{xB6}',
+  pounds: '\\unicode{xA3}',
+  copyright: '\\unicode{xA9}',
+  enskip: '\\enspace',
+  medspace: '\\:',
+  thickspace: '\\;',
+  footnotesize: '\\small',
+  allowbreak: '',
+  nobreak: '',
+  relax: '',
+};
+
 let convert: Promise<(latex: string) => string> | undefined;
 
 // MathJax (about 2.5 MB of code) is loaded on first use, not at every start.
@@ -35,6 +93,7 @@ async function createConverter(): Promise<(latex: string) => string> {
   const tex = new TeX({
     // No packages that load code on demand, and unknown commands are errors, not red text.
     packages: AllPackages.filter((name) => !['autoload', 'require', 'noundefined'].includes(name)),
+    macros: MACROS,
     formatError: (_jax: unknown, error: Error) => {
       throw error;
     },

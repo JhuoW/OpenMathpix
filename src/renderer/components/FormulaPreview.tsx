@@ -1,6 +1,6 @@
 import React from 'react';
 import katex from 'katex';
-import { latexFormulas } from '../../shared/latex-copy';
+import { inlineLatex, latexFormulas } from '../../shared/latex-copy';
 import { useI18n } from '../hooks/useI18n';
 
 interface RenderedFormula {
@@ -57,7 +57,7 @@ export const InlineFormula = React.memo(function InlineFormula({ latex }: { late
     const [first] = latexFormulas(latex);
     if (!first) return null;
     try {
-      return katex.renderToString(first, { displayMode: false, throwOnError: true });
+      return katex.renderToString(inlineLatex(first), { displayMode: false, throwOnError: true });
     } catch {
       return null;
     }

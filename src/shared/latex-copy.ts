@@ -5,10 +5,23 @@ export function formulaMarkdown(latex: string): string {
   return `$$\n${latex}\n$$`;
 }
 
+/**
+ * The LaTeX without the spaces around it. A control space at the end (`x\ `) goes as a whole:
+ * the backslash alone is an error, and in `$x\$` it would even escape the closing dollar sign.
+ */
+export function trimLatex(latex: string): string {
+  return latex.replace(/(?<!\\)((?:\\\\)*)\\\s+$/, '$1').trim();
+}
+
+/** The formula for inline math: `split` works in displays only, `aligned` draws the same rows. */
+export function inlineLatex(formula: string): string {
+  return formula.replace(/\\(begin|end)\{split\}/g, '\\$1{aligned}');
+}
+
 /** Cloud results join formulas as `$$…$$` blocks; a local result is one bare formula. */
 export function latexFormulas(latex: string): string[] {
-  const blocks = Array.from(latex.matchAll(/\$\$([\s\S]*?)\$\$/g), (match) => match[1].trim());
-  const formulas = blocks.length ? blocks : [latex.trim()];
+  const blocks = Array.from(latex.matchAll(/\$\$([\s\S]*?)\$\$/g), (match) => trimLatex(match[1]));
+  const formulas = blocks.length ? blocks : [trimLatex(latex)];
   return formulas.filter(Boolean);
 }
 
@@ -33,7 +46,7 @@ export const LATEX_COPY_LABELS: Record<LatexCopyStyle, string> = {
 function wrap(formula: string, style: Exclude<LatexCopyStyle, 'mathml'>): string {
   switch (style) {
     case 'inline':
-      return `$${formula}$`;
+      return `$${inlineLatex(formula)}$`;
     case 'display':
       return `$$\n${formula}\n$$`;
     case 'bracket':

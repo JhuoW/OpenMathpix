@@ -2,7 +2,7 @@
   "name": "openmathpix",
   "version": "2026.12.14",
   "license": "AGPL-3.0-only",
-  "description": "Open-source formula snipping tool with local MFR-1.5, LaTeX-OCR and PaddleOCR engines",
+  "description": "Snip any formula on screen and get LaTeX, with AI models running on your own computer.",
   "main": "./out/main/index.js",
   "author": {
     "name": "Wei Zhuo",

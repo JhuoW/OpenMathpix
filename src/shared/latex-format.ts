@@ -1,3 +1,5 @@
+import { trimLatex } from './latex-copy';
+
 /**
  * Conservative, structure-aware cleanup for tokenized model LaTeX such as
  * `x = \frac { - b } { 2 a }`. Only transformations that keep the rendered
@@ -324,7 +326,7 @@ function serialize(nodes: Node[]): string {
 }
 
 export function cleanLatex(source: string): string {
-  const trimmed = source.trim();
+  const trimmed = trimLatex(source);
   if (!trimmed) return trimmed;
   try {
     const cleaned = serialize(transform(new Parser(trimmed).parse()));
