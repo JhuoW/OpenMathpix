@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "package": "npm run version:check && electron-vite build && electron-builder --win nsis --x64 --publish never",
+    "package": "npm run version:check && npm run icons && electron-vite build && electron-builder --win nsis --x64 --publish never",
     "icons": "node scripts/build-icons.cjs",
     "lint": "eslint .",
     "format:check": "prettier --check src tests *.json *.ts *.mjs",

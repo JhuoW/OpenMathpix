@@ -10,6 +10,7 @@ import {
   shell,
   desktopCapturer,
   screen,
+  systemPreferences,
 } from 'electron';
 import os from 'os';
 import path from 'path';
@@ -87,6 +88,11 @@ let isQuitting = false;
 let quitPending = false;
 let restartOnQuit = false;
 let explicitExitRequested = false;
+/*
+ * Screen Recording's "Quit & Reopen" arrives as a native quit. Normal native quits are
+ * converted to a tray hide, so remember an unresolved capture request and let this quit pass.
+ */
+let screenPermissionRestartRequested = false;
 let lastDockVisibilityChange = 0;
 let dockHideTimer: ReturnType<typeof setTimeout> | undefined;
 let ipcOperations: { waitForIdle(timeoutMs?: number): Promise<boolean> } | undefined;
@@ -114,6 +120,13 @@ function startUpdateChecks(): void {
 }
 
 function showMainWindow(): void {
+  if (
+    process.platform === 'darwin' &&
+    screenPermissionRestartRequested &&
+    systemPreferences.getMediaAccessStatus('screen') === 'granted'
+  ) {
+    screenPermissionRestartRequested = false;
+  }
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
@@ -271,13 +284,15 @@ function showTrayHint(): void {
 }
 
 function createTray(): void {
-  // A 16 px bitmap is blurry when the system scales it to 20-32 px. The .ico holds artwork
-  // drawn for each size; elsewhere Electron loads tray@2x.png next to tray.png on HiDPI.
-  tray = new Tray(
-    process.platform === 'win32'
-      ? getIconPath()
-      : nativeImage.createFromPath(iconResource('tray.png')),
-  );
+  if (process.platform === 'win32') {
+    tray = new Tray(getIconPath());
+  } else {
+    const mac = process.platform === 'darwin';
+    const icon = nativeImage.createFromPath(iconResource(mac ? 'tray-mac.png' : 'tray.png'));
+    // macOS tints template images to match the current menu-bar appearance.
+    if (mac) icon.setTemplateImage(true);
+    tray = new Tray(icon);
+  }
   tray.setToolTip('OpenMathpix');
 
   tray.on('click', showMainWindow);
@@ -359,12 +374,21 @@ function refreshNativeMenus(): void {
 
 function snip(): Promise<void> {
   if (!mainWindow || quitPending || isQuitting) return Promise.resolve();
+  if (
+    process.platform === 'darwin' &&
+    systemPreferences.getMediaAccessStatus('screen') !== 'granted'
+  ) {
+    screenPermissionRestartRequested = true;
+  }
   // Load the model while the user selects a region; the first recognition is then faster.
   void warmMfr().catch(() => undefined);
   return startSnip(mainWindow, {
     afterSnip: () => getSettings().afterSnip,
     transparent: getSettings().transparentSnip,
     onMissingDisplays: () => void handleMissingDisplays(restart).catch(console.warn),
+    onScreenCaptureReady: () => {
+      screenPermissionRestartRequested = false;
+    },
   });
 }
 
@@ -614,13 +638,26 @@ app.on('will-quit', () => {
 
 app.on('before-quit', (event) => {
   if (isQuitting || !gotLock || !mainWindow || mainWindow.isDestroyed()) return;
+  const installingUpdate = isUpdateInstallPending();
+  const screenPermissionRestart =
+    process.platform === 'darwin' &&
+    screenPermissionRestartRequested &&
+    !explicitExitRequested &&
+    !restartOnQuit &&
+    !installingUpdate &&
+    systemPreferences.getMediaAccessStatus('screen') === 'granted';
+  /*
+   * Apple may ask the app to quit after Screen Recording changes. Only bypass the normal tray
+   * hide when that request follows a capture attempt and macOS confirms the new grant.
+   */
   // Native Quit backgrounds to the tray; explicit Exit, restart, and update install really quit.
   if (
     shouldBackgroundMacQuit({
       platform: process.platform,
       explicitExit: explicitExitRequested,
       restarting: restartOnQuit,
-      installingUpdate: isUpdateInstallPending(),
+      installingUpdate,
+      screenPermissionRestart,
     })
   ) {
     event.preventDefault();
@@ -639,7 +676,7 @@ app.on('before-quit', (event) => {
         ipcOperations?.waitForIdle(12_000) ?? Promise.resolve(true),
       ]);
       const saved = results.every(Boolean);
-      if (!saved) {
+      if (!saved && !screenPermissionRestart) {
         showMainWindow();
         const chinese = getSettings().language === 'zh-CN';
         const { response } = await dialog.showMessageBox(window, {
@@ -657,6 +694,10 @@ app.on('before-quit', (event) => {
           noLink: true,
         });
         if (response !== 1) return;
+      } else if (!saved) {
+        console.warn(
+          'Continuing with macOS Screen Recording restart despite pending saves or operations.',
+        );
       }
       isQuitting = true;
       disposeMfr();
@@ -665,7 +706,12 @@ app.on('before-quit', (event) => {
       app.quit();
     } catch (error) {
       console.warn('Could not finish application shutdown:', error);
-      showMainWindow();
+      if (screenPermissionRestart) {
+        isQuitting = true;
+        app.quit();
+      } else {
+        showMainWindow();
+      }
     } finally {
       quitPending = false;
       // Staying in the app also cancels a restart; a later exit must be a plain exit.

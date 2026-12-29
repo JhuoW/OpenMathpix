@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ONNXRUNTIME_NODE_INSTALL: skip
+      # The app uses CPU inference, so skip the optional CUDA binaries.
+      # Also set here because npm warns the project-level config may stop working in a future major release.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

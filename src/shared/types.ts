@@ -180,7 +180,7 @@ export interface AppSettings {
   /** Tidy tokenized MFR output (spacing, redundant braces) without changing the formula. */
   cleanLatex: boolean;
   modelSource: ModelSource;
-  /** Start in the notification area when the user signs in to Windows. */
+  /** Start at sign-in on supported desktop platforms. */
   launchAtLogin: boolean;
   /** Look for a new release once a day and announce it in the window. */
   autoCheckUpdates: boolean;

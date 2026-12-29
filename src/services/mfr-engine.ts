@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks';
 import * as ort from 'onnxruntime-node';
 import sharp from 'sharp';
 import { createByteLevelTokenizer } from './mfr-tokenizer';
+import { localExecutionProviders } from './onnx-execution-providers';
 
 export interface MfrRecognitionOptions {
   maxTokens?: number;
@@ -181,7 +182,7 @@ export async function createMfrEngine(modelDir: string): Promise<MfrEngine> {
     throw new Error('MFR 生成配置不兼容，请重新下载官方 MFR-1.5 模型。');
   }
   const sessionOptions: ort.InferenceSession.SessionOptions = {
-    executionProviders: ['cpu'],
+    executionProviders: localExecutionProviders(),
     intraOpNumThreads: 2,
     interOpNumThreads: 1,
     executionMode: 'sequential',

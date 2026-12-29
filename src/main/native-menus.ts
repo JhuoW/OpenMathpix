@@ -115,7 +115,7 @@ export function createApplicationMenuTemplate(
         { label: text.hideOthers, role: 'hideOthers' },
         { label: text.unhide, role: 'unhide' },
         // Keep Command-Q available without quitting the menu-bar app; Exit remains explicit.
-        // TODO: Localize this macOS-only menu action when translation work is in scope.
+        // Leave this new native label English until menu translations are handled.
         {
           label: 'Hide to Menu Bar',
           accelerator: 'Command+Q',

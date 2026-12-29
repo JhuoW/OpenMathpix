@@ -1,7 +1,8 @@
 import { app } from 'electron';
 import { autostartFile, launchTarget, setAutostart, syncAutostart } from './linux-desktop';
+import { supportsNativeLoginItem } from './login-item-policy';
 
-/** Passed by the sign-in entry: start in the notification area without opening a window. */
+/** Passed by the sign-in entry: start hidden so the tray or menu-bar shortcut is ready. */
 export const START_HIDDEN_ARG = '--start-hidden';
 
 export function startedAtLogin(argv: readonly string[] = process.argv): boolean {
@@ -14,8 +15,8 @@ function loginItem() {
   return { path, args: [START_HIDDEN_ARG], name: app.getName() };
 }
 
-/** Development builds run electron.exe with a script path and must never be registered. */
-const supported = () => app.isPackaged && process.platform === 'win32';
+/** Development builds have no stable installed path and must never register themselves. */
+const supported = () => supportsNativeLoginItem(process.platform, app.isPackaged);
 
 /** Linux: the XDG autostart entry of this user (see linux-desktop.ts). */
 function linuxAutostart() {
@@ -28,7 +29,7 @@ function linuxAutostart() {
 
 /**
  * Apply an explicit choice from Settings. Turning it on also re-enables an entry the user
- * disabled in Task Manager, since they have just asked for it.
+ * disabled in the operating system's startup controls, since they have just asked for it.
  */
 export function setLaunchAtLogin(enabled: boolean): void {
   if (globalThis.__OPENMATHPIX_LINUX__ && process.platform === 'linux') {
@@ -36,12 +37,17 @@ export function setLaunchAtLogin(enabled: boolean): void {
     return;
   }
   if (!supported()) return;
-  app.setLoginItemSettings({ ...loginItem(), openAtLogin: enabled, enabled });
+  app.setLoginItemSettings({
+    ...loginItem(),
+    openAtLogin: enabled,
+    // Electron's `enabled` flag controls Windows Startup approval, not macOS login items.
+    ...(process.platform === 'win32' ? { enabled } : {}),
+  });
 }
 
 /**
  * At startup, create the entry when it is missing (first run, or the app moved) without
- * touching an existing one, so a choice made in Task Manager's Startup tab is respected.
+ * touching an existing one, so choices made in operating-system startup settings are respected.
  */
 export function syncLaunchAtLogin(enabled: boolean): void {
   if (globalThis.__OPENMATHPIX_LINUX__ && process.platform === 'linux') {

@@ -25,7 +25,14 @@ extraResources:
     to: tray.png
   - from: build/tray@2x.png
     to: tray@2x.png
+  # macOS templates are tinted by the system; Windows and Linux retain their colored tray assets.
+  - from: build/tray-mac.png
+    to: tray-mac.png
+  - from: build/tray-mac@2x.png
+    to: tray-mac@2x.png
 mac:
+  # Icon Composer variants provide macOS light/dark/tinted appearances; other platforms use their existing icons.
+  icon: build/icon-mac.icon
   extendInfo:
     NSScreenCaptureUsageDescription: >-
       OpenMathpix captures your screen so you can select a formula for recognition.

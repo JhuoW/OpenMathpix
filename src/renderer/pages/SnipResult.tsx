@@ -9,6 +9,7 @@ import { LATEX_COPY_LABELS } from '../../shared/latex-copy';
 import { localModelInstalled } from '../settings-session';
 import type { TranslationKey } from '../../shared/i18n';
 import { isScreenCapturePermissionError } from '../../shared/errors';
+import { acceleratorKeys, isMacPlatform } from '../hotkey';
 
 const tabs: { key: 'latex' | 'markdown' | 'text' | 'image'; label: TranslationKey }[] = [
   { key: 'latex', label: 'LaTeX' },
@@ -33,6 +34,7 @@ export default function SnipResult() {
   } = useAppStore();
   const engine = settings?.ocrEngine;
   const screenCapturePermissionError = error ? isScreenCapturePermissionError(error) : false;
+  const copyShortcut = acceleratorKeys('CommandOrControl+Shift+C', isMacPlatform()).join(' + ');
   const localName =
     engine === 'mfr'
       ? 'MFR-1.5'
@@ -77,8 +79,8 @@ export default function SnipResult() {
               onClick={() => void copyResult(ocrResult, activeTab)}
               title={
                 activeTab === 'latex'
-                  ? `${t('Change the copy style in Settings.')} (Ctrl+Shift+C)`
-                  : 'Ctrl+Shift+C'
+                  ? `${t('Change the copy style in Settings.')} (${copyShortcut})`
+                  : copyShortcut
               }
               className="btn-secondary"
             >

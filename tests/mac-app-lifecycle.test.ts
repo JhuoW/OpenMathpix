@@ -24,6 +24,19 @@ test('explicit Exit, restart, and update install still terminate the macOS app',
   }
 });
 
+test('a macOS Screen Recording permission restart is not converted into a tray hide', () => {
+  assert.equal(
+    shouldBackgroundMacQuit({
+      platform: 'darwin',
+      explicitExit: false,
+      restarting: false,
+      installingUpdate: false,
+      screenPermissionRestart: true,
+    }),
+    false,
+  );
+});
+
 test('Windows and Linux quit behavior is unchanged', () => {
   for (const platform of ['win32', 'linux']) {
     assert.equal(

@@ -38,6 +38,8 @@ export interface SnipOptions {
   transparent?: boolean;
   /** Windows: the snip opens, but not on every display (see capture-mode.ts). */
   onMissingDisplays?: () => void;
+  /** Clear the pending permission-restart state after a usable capture is available. */
+  onScreenCaptureReady?: () => void;
 }
 
 /**
@@ -292,6 +294,7 @@ export async function startSnip(
             : 'Unable to capture a display. Check screen recording permissions and try again.',
       );
     }
+    if (process.platform === 'darwin') options.onScreenCaptureReady?.();
 
     if (process.platform === 'win32' && missingDisplays(displays, captures).length > 0)
       options.onMissingDisplays?.();

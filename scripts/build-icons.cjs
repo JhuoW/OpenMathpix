@@ -2,6 +2,7 @@
 //
 // build/icon.svg        the application icon
 // build/icon-small.svg  the same artwork for 32 px and below (thicker brackets, larger sigma)
+// build/tray-mac.svg   monochrome so macOS can tint the menu-bar mark for the current appearance
 // image/OpenMathpix-logo.svg  the logo with its wordmark
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -60,6 +61,9 @@ async function write(name, data) {
   // macOS and Linux tray; Electron loads tray@2x.png on high-DPI displays.
   await write('build/tray.png', await render(iconFor(16), 16));
   await write('build/tray@2x.png', await render(iconFor(32), 32));
+  const macTray = file('build/tray-mac.svg');
+  await write('build/tray-mac.png', await render(macTray, 16));
+  await write('build/tray-mac@2x.png', await render(macTray, 32));
   await write('image/OpenMathpix.png', await render(iconFor(1024), 1024));
   await fs.copyFile(file('build/icon.svg'), file('image/OpenMathpix.svg'));
   await write('image/OpenMathpix-logo.png', await render(file('image/OpenMathpix-logo.svg'), 2048));

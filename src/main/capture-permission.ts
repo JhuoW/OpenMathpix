@@ -29,7 +29,10 @@ export async function getScreenSources<T>(
     throw error;
   }
 
-  if (BLOCKED_STATUSES.includes(getAccessStatus()) || sources.length === 0) {
+  const accessStatus = getAccessStatus();
+  // A non-empty source list can arrive while TCC is unresolved; don't let each display-size
+  // request trigger another permission prompt before macOS reports the grant.
+  if (accessStatus !== 'granted' || sources.length === 0) {
     throw new Error(SCREEN_CAPTURE_PERMISSION_ERROR);
   }
   return sources;

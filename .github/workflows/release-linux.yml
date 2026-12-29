@@ -32,6 +32,8 @@ jobs:
       # does not match package.json before anything is built; empty skips that check.
       RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
       ONNXRUNTIME_NODE_INSTALL: skip
+      # The app uses CPU inference, so skip the optional CUDA binaries.
+      # Also set here because npm warns the project-level config may stop working in a future major release.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,6 +44,7 @@ jobs:
       # Types, lint, unit tests and the production build (the Linux variant, on Linux).
       - run: npm run check
       - run: npm run format:check
+      - run: npm run icons
       - name: Build the Linux packages
         run: npx electron-builder --config electron-builder.linux.yml --linux --publish never
       - name: Test the packaged app on a virtual display

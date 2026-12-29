@@ -53,6 +53,22 @@ test('denied or restricted macOS access is checked before requesting a capture',
   }
 });
 
+test('a non-empty source list is rejected until macOS confirms permission', async () => {
+  let requests = 0;
+  await assert.rejects(
+    getScreenSources(
+      'darwin',
+      () => 'not-determined',
+      async () => {
+        requests += 1;
+        return ['screen'];
+      },
+    ),
+    { message: SCREEN_CAPTURE_PERMISSION_ERROR },
+  );
+  assert.equal(requests, 1);
+});
+
 test('granting access is rechecked and a fresh app launch can capture successfully', async () => {
   let status: 'not-determined' | 'granted' = 'not-determined';
   await assert.rejects(

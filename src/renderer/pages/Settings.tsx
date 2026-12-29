@@ -18,6 +18,7 @@ import { useI18n } from '../hooks/useI18n';
 import { LATEX_COPY_LABELS, LATEX_COPY_STYLES } from '../../shared/latex-copy';
 import type { TranslationKey } from '../../shared/i18n';
 import { engineIsActive } from '../engine-status';
+import { isMacPlatform } from '../hotkey';
 
 const pipelines: { value: Pipeline; label: string; desc: string }[] = [
   { value: 'PP-OCRv5', label: 'PP-OCRv5', desc: 'General text (CJK + English)' },
@@ -603,10 +604,16 @@ export default function Settings() {
               />
               <span>
                 <span className="block text-sm font-medium">
-                  {t('Start OpenMathpix when I sign in')}
+                  {/* The existing Chinese copy is Windows-specific; keep the new Mac label English. */}
+                  {isMacPlatform()
+                    ? 'Start OpenMathpix when I sign in'
+                    : t('Start OpenMathpix when I sign in')}
                 </span>
                 <span className="block text-xs text-gray-500">
-                  {t('It starts in the notification area, so the snip hotkey works right away.')}
+                  {/* Don't present the Windows notification-area wording on macOS. */}
+                  {isMacPlatform()
+                    ? 'It starts in the menu bar so the snip shortcut is ready.'
+                    : t('It starts in the notification area, so the snip hotkey works right away.')}
                 </span>
               </span>
             </label>
