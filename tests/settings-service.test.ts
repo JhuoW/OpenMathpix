@@ -46,6 +46,14 @@ test('download location is saved independently of the active imported model and 
   assert.equal(service.read().mfrDownloadDirectory, directory);
 });
 
+test('the changed hook can return the effective settings after applying a platform preference', async () => {
+  const service = setup({
+    changed: (settings) => ({ ...settings, launchAtLogin: false }),
+  });
+  const saved = await service.update({ launchAtLogin: true });
+  assert.equal(saved.launchAtLogin, false);
+});
+
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => (resolve = done));
@@ -87,7 +95,9 @@ function setup(overrides: Partial<Parameters<typeof createSettingsService>[0]> =
         dispose: () => events.push('dispose-screen2tex'),
       };
     },
-    changed: () => events.push('changed'),
+    changed: () => {
+      events.push('changed');
+    },
     ...overrides,
   };
   return { ...createSettingsService(deps), read: deps.read, events, verified };

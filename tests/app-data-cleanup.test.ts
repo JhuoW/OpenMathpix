@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -10,6 +10,7 @@ import {
   DOWNLOAD_LEDGER,
   DOWNLOAD_MARKER,
   isManagedDownload,
+  inspectManagedDownload,
   registerManagedDownload,
   removeAllManagedDownloads,
   removeManagedDownload,
@@ -18,7 +19,8 @@ import {
 const REVISION = '1cef9f0bdcd6a4c63df7de1311fb0894593340cc';
 
 async function fixture(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'openmathpix-uninstall-test-'));
+  // macOS's default /var/folders temp path crosses a /var symlink rejected by the path guard.
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'openmathpix-uninstall-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const profile = join(root, 'openmathpix');
   const model = (name: string) => join(root, name, 'models', 'mfr-1.5', REVISION);
@@ -127,6 +129,19 @@ test('screen2tex downloads are removed by their own file allowlist', async (t) =
     await readFile(join(screen2tex, 'tokenizer.json'), 'utf8'),
     'unrelated file of another model',
   );
+});
+
+test('legacy migration leaves unmarked screen2tex imports unmanaged', async (t) => {
+  const { profile } = await fixture(t);
+  const imported = join(profile, 'models', 'screen2tex', REVISION);
+  await mkdir(imported, { recursive: true });
+  await writeFile(join(imported, 'encoder.int8.onnx'), 'imported model');
+
+  await adoptLegacyManagedDownloads(profile);
+  assert.equal(await isManagedDownload(profile, imported), false);
+  assert.equal(existsSync(join(imported, DOWNLOAD_MARKER)), false);
+  await removeAllManagedDownloads(profile);
+  assert.equal(await readFile(join(imported, 'encoder.int8.onnx'), 'utf8'), 'imported model');
 });
 
 test('Keep and upgrade preflight also blocks a screen2tex model inside the installation tree', async (t) => {
@@ -278,9 +293,46 @@ test('all ownership markers are validated before any model or profile is deleted
     join(second, DOWNLOAD_MARKER),
     JSON.stringify({ version: 1, appId: 'other-app', token: 'other' }),
   );
+  const ownership = await inspectManagedDownload(profile, second);
+  assert.equal(ownership.verified, false);
   await assert.rejects(cleanupAppData(profile), /ownership marker/);
   assert.equal(existsSync(join(first, 'encoder_model.onnx')), true);
   assert.equal(existsSync(join(profile, 'config.json')), true);
+});
+
+test('a registered download cannot reseal a missing or mismatched ownership marker', async (t) => {
+  const { profile, model } = await fixture(t);
+  const mismatched = model('mismatched-marker');
+  const missing = model('missing-marker');
+  await download(profile, mismatched);
+  await download(profile, missing);
+
+  const ledger = JSON.parse(await readFile(join(profile, DOWNLOAD_LEDGER), 'utf8'));
+  const mismatchedEntry = ledger.downloads.find(
+    (entry: { directory: string }) => entry.directory === mismatched,
+  );
+  const foreignMarker = JSON.stringify({
+    version: 1,
+    appId: 'com.openmathpix.app',
+    token: '11111111-1111-4111-8111-111111111111',
+  });
+  await writeFile(join(mismatched, DOWNLOAD_MARKER), foreignMarker);
+  await rm(join(missing, DOWNLOAD_MARKER));
+
+  for (const directory of [mismatched, missing]) {
+    await assert.rejects(
+      registerManagedDownload(profile, directory),
+      /ownership could not be verified/,
+    );
+    assert.equal(existsSync(join(directory, 'encoder_model.onnx')), true);
+  }
+  assert.equal(await readFile(join(mismatched, DOWNLOAD_MARKER), 'utf8'), foreignMarker);
+  assert.equal(existsSync(join(missing, DOWNLOAD_MARKER)), false);
+  const after = JSON.parse(await readFile(join(profile, DOWNLOAD_LEDGER), 'utf8'));
+  assert.equal(
+    after.downloads.find((entry: { directory: string }) => entry.directory === mismatched)?.token,
+    mismatchedEntry.token,
+  );
 });
 
 test('linked storage ancestors fail closed and do not delete linked or other model contents', async (t) => {

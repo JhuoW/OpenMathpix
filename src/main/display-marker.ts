@@ -1,12 +1,6 @@
-import {
-  BaseWindow,
-  desktopCapturer,
-  screen,
-  View,
-  type DesktopCapturerSource,
-  type Display,
-} from 'electron';
+import { BaseWindow, screen, View, type DesktopCapturerSource, type Display } from 'electron';
 import { nativeSize } from './capture-geometry';
+import { requestCaptureSources } from './capture-sources';
 import {
   MARKER_CELL,
   MARKER_COLORS,
@@ -72,14 +66,19 @@ function hasMarker(source: DesktopCapturerSource, display: Display): boolean {
 }
 
 /** Mark one display and return the id of the capture that shows the marker. */
-async function findCapture(display: Display): Promise<string | undefined> {
+async function findCapture(display: Display, signal: AbortSignal): Promise<string | undefined> {
   const marker = showMarker(display);
   try {
     const deadline = Date.now() + MARKER_TIMEOUT_MS;
     while (Date.now() < deadline) {
-      const sources = await desktopCapturer
-        .getSources({ types: ['screen'], thumbnailSize: nativeSize(display) })
-        .catch((): DesktopCapturerSource[] => []);
+      if (signal.aborted) return undefined;
+      // Retry transient source-list failures until the short marker deadline expires.
+      const sources = await requestCaptureSources(
+        nativeSize(display),
+        deadline - Date.now(),
+        signal,
+      ).catch((): Electron.DesktopCapturerSource[] => []);
+      if (!sources || signal.aborted) return undefined;
       const source =
         // DirectX may have become available in the meantime.
         sources.find((s) => s.display_id === String(display.id)) ??
@@ -111,12 +110,13 @@ function watchDisplays(): void {
 }
 
 /**
- * Windows: the id of the capture for each display, also when Electron cannot name the display
- * of a capture (see display-match.ts). Shows nothing and returns at once in the normal case.
+ * Windows: map captures to displays when Electron omits display IDs. A cancelled snip aborts
+ * marker waits so no marker remains visible while a native screen request is stalled.
  */
 export async function matchCapturesToDisplays(
   displays: Display[],
   sources: DesktopCapturerSource[],
+  signal: AbortSignal,
 ): Promise<Map<number, string>> {
   const captures = mergeCaptures(
     sources.map(({ id, display_id, thumbnail }) => ({
@@ -138,8 +138,10 @@ export async function matchCapturesToDisplays(
   const changesBefore = displayChanges;
   try {
     for (const display of matching.displays) {
+      if (signal.aborted) return matching.sources;
       if (!matching.displays.includes(display)) continue; // It was the last one left over.
-      const id = await findCapture(display);
+      const id = await findCapture(display, signal);
+      if (signal.aborted) return matching.sources;
       const capture = matching.captures.find((candidate) => candidate.id === id);
       if (!capture) continue;
       pair(matching, display, capture);
@@ -148,6 +150,7 @@ export async function matchCapturesToDisplays(
   } catch (error) {
     console.warn('Could not mark the displays:', error);
   }
+  if (signal.aborted) return matching.sources;
   if (matching.displays.length > 0 && matching.captures.length > 0) {
     console.warn('Could not tell which capture shows which display; guessing by their order.');
     pairInOrder(matching);

@@ -15,13 +15,14 @@ import { MFR_TEST_IMAGE } from '../shared/mfr-test-image';
 import { getSettings } from './store';
 import { MfrSession } from './mfr-session';
 import { cleanLatex } from '../shared/latex-format';
-import { assertModelOutsideInstallation } from './model-location';
-import { dirname } from 'node:path';
+import { assertModelOutsideAppInstallation, modelRemovalPlan } from './model-location';
 import {
-  isManagedDownload,
+  inspectManagedDownload,
   registerManagedDownload,
   removeManagedDownload,
 } from './managed-downloads';
+
+const UNVERIFIED_OWNERSHIP_ERROR = 'Could not verify model ownership. No files will be deleted.';
 
 export interface LocalModelConfig {
   engine: LocalOCREngine;
@@ -101,6 +102,27 @@ export function createLocalModel(config: LocalModelConfig) {
     }
   }
 
+  function publishOwnershipError(
+    modelPath: string | undefined,
+    error: unknown,
+    previous?: MfrStatus,
+  ): MfrStatus {
+    // Unknown ownership is not the same as an imported model: keep files intact and expose repair.
+    operational = false;
+    managed = false;
+    console.warn(UNVERIFIED_OWNERSHIP_ERROR, error);
+    publish({
+      ...previous,
+      state: 'error',
+      downloadedBytes: previous?.downloadedBytes ?? 0,
+      totalBytes:
+        previous?.totalBytes ?? config.files.reduce((total, file) => total + file.size, 0),
+      modelPath,
+      error: UNVERIFIED_OWNERSHIP_ERROR,
+    });
+    return { ...status! };
+  }
+
   /** Chromium networking follows the operating system proxy, including Windows PAC settings. */
   const fetchModel: FetchModel = async (file, signal, start = 0) => {
     const connectTimeout = new AbortController();
@@ -133,6 +155,13 @@ export function createLocalModel(config: LocalModelConfig) {
 
   function getMfrManager(): MfrModelManager {
     const directory = getSettings()[`${config.engine}ModelPath`] || defaultDirectory();
+    // A saved/imported path may predate the bundle guard; never activate a model inside the app.
+    assertModelOutsideAppInstallation(
+      directory,
+      app.isPackaged,
+      process.platform,
+      app.getPath('exe'),
+    );
     // Choosing a storage location before installing a model changes the implicit
     // default. Discard the old missing-directory snapshot so verification/restart
     // and the current process all inspect the same location.
@@ -149,13 +178,45 @@ export function createLocalModel(config: LocalModelConfig) {
   }
 
   async function getMfrStatus(): Promise<MfrStatus> {
-    if (failedRemovalPath && !getSettings()[`${config.engine}ModelEnabled`] && status)
-      return { ...status };
-    const activeManager = getMfrManager();
-    if (!getSettings()[`${config.engine}ModelEnabled`] && !changingModel) {
+    const settings = getSettings();
+    // A prior clear may have stopped after deleting files but before updating the ownership ledger.
+    if (failedRemovalPath && !settings[`${config.engine}ModelEnabled`] && status) {
+      const ownership = await inspectManagedDownload(app.getPath('userData'), failedRemovalPath);
+      if (!ownership.verified)
+        return publishOwnershipError(failedRemovalPath, ownership.error, status);
+      managed = ownership.managed;
+      if (status.error !== UNVERIFIED_OWNERSHIP_ERROR) {
+        if (status.managed !== managed) publish({ ...status });
+        return { ...status!, downloadDirectory: mfrDownloadDirectory() };
+      }
+      status = undefined;
+    }
+    let activeManager: MfrModelManager;
+    try {
+      activeManager = getMfrManager();
+    } catch (error) {
+      // Keep an unsafe persisted path visible as a repairable status, but never load it.
       operational = false;
-      const retainedPath = getSettings()[`${config.engine}ModelPath`];
-      managed = !!retainedPath && (await isManagedDownload(app.getPath('userData'), retainedPath));
+      managed = false;
+      publish({
+        state: 'error',
+        downloadedBytes: 0,
+        totalBytes: config.files.reduce((total, file) => total + file.size, 0),
+        modelPath: getSettings()[`${config.engine}ModelPath`] || undefined,
+        error:
+          error instanceof Error ? error.message : 'The saved model folder could not be loaded.',
+      });
+      return { ...status! };
+    }
+    if (!settings[`${config.engine}ModelEnabled`] && !changingModel) {
+      operational = false;
+      const retainedPath = settings[`${config.engine}ModelPath`];
+      // Disabled models can still be installed; verify ownership so Settings can offer safe cleanup.
+      const ownership = retainedPath
+        ? await inspectManagedDownload(app.getPath('userData'), retainedPath)
+        : { verified: true as const, managed: false };
+      if (!ownership.verified) return publishOwnershipError(retainedPath, ownership.error, status);
+      managed = ownership.managed;
       publish(
         managed
           ? {
@@ -169,9 +230,16 @@ export function createLocalModel(config: LocalModelConfig) {
       );
       return { ...status! };
     }
+    const ownership = await inspectManagedDownload(
+      app.getPath('userData'),
+      activeManager.directory,
+    );
+    if (!ownership.verified)
+      return publishOwnershipError(activeManager.directory, ownership.error, status);
+    managed = ownership.managed;
+    if (status?.error === UNVERIFIED_OWNERSHIP_ERROR) status = undefined;
     if (!status) {
       const initial = await activeManager.getStatus();
-      managed = await isManagedDownload(app.getPath('userData'), activeManager.directory);
       // A previously selected directory disappearing is a repairable error, not a first install.
       if (
         initial.state !== 'ready' &&
@@ -189,6 +257,8 @@ export function createLocalModel(config: LocalModelConfig) {
         }
       }
       if (!status) publish(initial);
+    } else if (status.managed !== managed) {
+      publish({ ...status });
     }
     return { ...status!, downloadDirectory: mfrDownloadDirectory() };
   }
@@ -281,17 +351,28 @@ export function createLocalModel(config: LocalModelConfig) {
     let candidateSession: MfrSession | undefined;
     let previous: MfrStatus | undefined;
     try {
-      previous = await getMfrManager().getStatus();
+      previous = await getMfrStatus();
       publish({ ...previous, state: 'validating', error: undefined });
-      if (app.isPackaged) assertModelOutsideInstallation(target, dirname(app.getPath('exe')));
+      assertModelOutsideAppInstallation(
+        target,
+        app.isPackaged,
+        process.platform,
+        app.getPath('exe'),
+      );
       const missingDefault =
         options.allowMissingDefault && !directory && (await defaultModelIsMissing(target));
       if (!missingDefault) await validateModel(target);
       const candidate = newManager(resolve(target));
-      const candidateManaged = await isManagedDownload(
+      const candidateOwnership = await inspectManagedDownload(
         app.getPath('userData'),
         candidate.directory,
       );
+      // A valid imported model can run without verified ownership, but cleanup must preserve it.
+      const candidateManaged = candidateOwnership.verified && candidateOwnership.managed;
+      const ownershipWarning = candidateOwnership.verified
+        ? undefined
+        : 'Could not verify model ownership. Its files will be preserved when cleared.';
+      if (!candidateOwnership.verified) console.warn(ownershipWarning, candidateOwnership.error);
       const ready = await candidate.getStatus();
       if (!missingDefault || ready.state === 'ready' || ready.downloadedBytes > 0) {
         // A completed installation must always pass inference, including files that
@@ -315,7 +396,7 @@ export function createLocalModel(config: LocalModelConfig) {
           operational = !!preparedSession;
           failedRemovalPath = undefined;
           changingModel = false;
-          publish({ ...ready, error: undefined });
+          publish({ ...ready, error: ownershipWarning });
           old?.retire();
         },
         dispose: () => {
@@ -351,8 +432,16 @@ export function createLocalModel(config: LocalModelConfig) {
     try {
       previous = await getMfrStatus();
       const target = mfrDownloadDirectory();
+      // Guard before creating the ownership marker or any model files in a stale saved root.
+      assertModelOutsideAppInstallation(
+        target,
+        app.isPackaged,
+        process.platform,
+        app.getPath('exe'),
+      );
       await registerManagedDownload(app.getPath('userData'), target);
-      if (resolve(getMfrManager().directory) === resolve(target)) managed = true;
+      // Do not re-read the saved model path here; it may be invalid while this download target is safe.
+      if (manager && resolve(manager.directory) === resolve(target)) managed = true;
       // Windows locks ONNX files while sessions are alive. Release only sessions in
       // the download destination; a separately imported model can remain available.
       await Promise.all(
@@ -416,8 +505,35 @@ export function createLocalModel(config: LocalModelConfig) {
     let previous: MfrStatus | undefined;
     try {
       previous = await getMfrStatus();
-      const target = failedRemovalPath || getMfrManager().directory;
-      const removeFiles = await isManagedDownload(app.getPath('userData'), target);
+      const savedPath = getSettings()[`${config.engine}ModelPath`];
+      // Clearing the setting is safe even when the saved path is unsafe; file deletion is not.
+      const removal = modelRemovalPlan(
+        failedRemovalPath || savedPath,
+        defaultDirectory(),
+        app.isPackaged,
+        process.platform,
+        app.getPath('exe'),
+      );
+      if (!removal.removeFiles) {
+        console.warn(
+          'Leaving model files in place because the target is inside the app bundle or cannot be verified.',
+          removal.error,
+        );
+      }
+      const target = removal.directory;
+      let removeFiles = false;
+      let ownershipUnverified = !removal.removeFiles;
+      if (removal.removeFiles) {
+        const ownership = await inspectManagedDownload(app.getPath('userData'), target);
+        if (ownership.verified) removeFiles = ownership.managed;
+        else {
+          ownershipUnverified = true;
+          console.warn(
+            'Could not verify model ownership; leaving its files in place.',
+            ownership.error,
+          );
+        }
+      }
       publish({ ...previous, state: 'clearing', error: undefined });
       // Idle ONNX sessions can still hold Windows file handles. Stop them before staging.
       const active = [...sessions];
@@ -425,6 +541,9 @@ export function createLocalModel(config: LocalModelConfig) {
       await Promise.all(active.map((item) => item.disposeAndWait()));
       sessions.clear();
       const restored = previous;
+      const ownershipWarning = ownershipUnverified
+        ? 'The saved model setting was cleared, but files were left in place because ownership could not be verified.'
+        : undefined;
       let committed = false;
       let disposed = false;
       return {
@@ -436,9 +555,12 @@ export function createLocalModel(config: LocalModelConfig) {
           managed = false;
           manager = newManager(defaultDirectory());
           const cleared: MfrStatus = {
-            state: 'not-downloaded',
+            state: ownershipWarning ? 'error' : 'not-downloaded',
             downloadedBytes: 0,
             totalBytes: restored.totalBytes,
+            ...(ownershipWarning
+              ? { modelPath: savedPath || target, error: ownershipWarning }
+              : {}),
           };
           try {
             if (removeFiles) await removeManagedDownload(app.getPath('userData'), target);

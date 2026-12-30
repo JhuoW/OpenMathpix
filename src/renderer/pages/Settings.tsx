@@ -612,7 +612,7 @@ export default function Settings() {
                 <span className="block text-xs text-gray-500">
                   {/* Don't present the Windows notification-area wording on macOS. */}
                   {isMacPlatform()
-                    ? 'It starts in the menu bar so the snip shortcut is ready.'
+                    ? 'It starts in the menu bar so the snip shortcut is ready. This unsigned, unnotarized preview may not register the login item reliably; check System Settings → General → Login Items & Extensions.'
                     : t('It starts in the notification area, so the snip hotkey works right away.')}
                 </span>
               </span>

@@ -40,6 +40,46 @@ interface MacDisplayGeometry {
   scaleFactor: number;
 }
 
+/** Fields that affect source selection or overlay coordinates during one capture. */
+interface DisplaySnapshot {
+  id: number;
+  bounds: Bounds;
+  workArea: Bounds;
+  size: { width: number; height: number };
+  scaleFactor: number;
+  rotation: number;
+}
+
+function sameBounds(first: Bounds, second: Bounds): boolean {
+  return (
+    first.x === second.x &&
+    first.y === second.y &&
+    first.width === second.width &&
+    first.height === second.height
+  );
+}
+
+/** Compare by display ID, not enumeration order; a mismatch invalidates capture coordinates. */
+export function sameDisplayLayout(
+  first: readonly DisplaySnapshot[],
+  second: readonly DisplaySnapshot[],
+): boolean {
+  if (first.length !== second.length) return false;
+  const current = new Map(second.map((display) => [display.id, display]));
+  return first.every((display) => {
+    const next = current.get(display.id);
+    return (
+      next !== undefined &&
+      sameBounds(display.bounds, next.bounds) &&
+      sameBounds(display.workArea, next.workArea) &&
+      display.size.width === next.size.width &&
+      display.size.height === next.size.height &&
+      display.scaleFactor === next.scaleFactor &&
+      display.rotation === next.rotation
+    );
+  });
+}
+
 /**
  * Exclude only the macOS menu bar from the snip; retain the full-width Dock area below it.
  * Electron reports the menu-bar inset in DIP, while desktopCapturer returns native pixels.

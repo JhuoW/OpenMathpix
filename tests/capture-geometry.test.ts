@@ -6,6 +6,7 @@ import {
   nativeSize,
   normalizedCropBounds,
   overlayWindowOptions,
+  sameDisplayLayout,
 } from '../src/main/capture-geometry';
 import type { SnipSelection } from '../src/shared/types';
 
@@ -89,6 +90,37 @@ test('macOS snip geometry handles negative display origins and invalid geometry'
       { width: 1440, height: 900 },
     ),
     null,
+  );
+});
+
+test('display layout comparison detects added, removed, and reconfigured displays', () => {
+  const first = {
+    id: 1,
+    bounds: { x: 0, y: 0, width: 1440, height: 900 },
+    workArea: { x: 0, y: 24, width: 1440, height: 840 },
+    size: { width: 2880, height: 1800 },
+    scaleFactor: 2,
+    rotation: 0,
+  };
+  const second = {
+    id: 2,
+    bounds: { x: 1440, y: 0, width: 1920, height: 1080 },
+    workArea: { x: 1440, y: 24, width: 1920, height: 1020 },
+    size: { width: 1920, height: 1080 },
+    scaleFactor: 1,
+    rotation: 0,
+  };
+
+  assert.equal(sameDisplayLayout([first, second], [{ ...second }, { ...first }]), true);
+  assert.equal(sameDisplayLayout([first], [first, second]), false);
+  assert.equal(sameDisplayLayout([first, second], [first]), false);
+  assert.equal(
+    sameDisplayLayout([first], [{ ...first, workArea: { ...first.workArea, y: 0 } }]),
+    false,
+  );
+  assert.equal(
+    sameDisplayLayout([first], [{ ...first, size: { ...first.size, width: 1440 } }]),
+    false,
   );
 });
 

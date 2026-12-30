@@ -16,6 +16,8 @@ import { languageForLocales } from './linux-desktop';
  * keeps it.
  */
 const DEFAULT_OCR_ENGINE = 'screen2tex' as const;
+// On macOS the unsigned preview only registers a Login Item after the user opts in.
+const DEFAULT_LAUNCH_AT_LOGIN = process.platform !== 'darwin';
 
 const defaults = {
   ocrEngine: DEFAULT_OCR_ENGINE,
@@ -34,7 +36,7 @@ const defaults = {
   latexCopyStyle: 'plain' as const,
   cleanLatex: true,
   modelSource: 'huggingface' as const,
-  launchAtLogin: true,
+  launchAtLogin: DEFAULT_LAUNCH_AT_LOGIN,
   autoCheckUpdates: true,
   encryptedToken: '',
   textellerModelPath: '',
@@ -61,6 +63,7 @@ type StoredSettings = Omit<AppSettings, 'accessToken'> & {
   macSnipHotkeyMigrated?: boolean;
 };
 const store = new Store<StoredSettings>({ defaults });
+let launchAtLoginOverride: boolean | undefined;
 
 if (process.platform === 'darwin') {
   const migration = migrateMacOSDefaultSnipHotkey(
@@ -195,9 +198,14 @@ export function getSettings(): AppSettings {
     latexCopyStyle: store.get('latexCopyStyle', 'plain'),
     cleanLatex: store.get('cleanLatex', true),
     modelSource: store.get('modelSource', 'huggingface'),
-    launchAtLogin: store.get('launchAtLogin', true),
+    launchAtLogin: launchAtLoginOverride ?? store.get('launchAtLogin', DEFAULT_LAUNCH_AT_LOGIN),
     autoCheckUpdates: store.get('autoCheckUpdates', true),
   };
+}
+
+/** Let a read-only profile show the OS's effective Login Items state without writing it. */
+export function setLaunchAtLoginOverride(value: boolean): void {
+  launchAtLoginOverride = value;
 }
 
 export function isCloudConfigurationVerified(settings: AppSettings, engine: CloudEngine): boolean {
@@ -233,4 +241,6 @@ export function setSettings(updates: Partial<AppSettings>, verifiedEngine?: Clou
   }
   // Write the validated update in one operation, including the encrypted token.
   store.set(values);
+  // A successful explicit choice supersedes the temporary OS-derived override.
+  if (updates.launchAtLogin !== undefined) launchAtLoginOverride = undefined;
 }

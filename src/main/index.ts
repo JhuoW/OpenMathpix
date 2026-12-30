@@ -20,6 +20,7 @@ import {
   getLastUpdateCheck,
   getSettings,
   recordUpdateCheck,
+  setLaunchAtLoginOverride,
   setSettings,
   takeFirstTrayHint,
 } from './store';
@@ -48,7 +49,7 @@ import { createSettingsService } from './settings-service';
 import { testConnection } from '../services/paddleocr';
 import { broadcastEngineStatuses, cloudEngineStatus } from './engine-status';
 import { adoptLegacyManagedDownloads } from './managed-downloads';
-import { assertModelOutsideInstallation } from './model-location';
+import { assertModelOutsideAppInstallation, isModelOutsideAppInstallation } from './model-location';
 import { createWindowCloseHandler } from './window-close';
 import { flushBeforeQuit } from './shutdown';
 import { attachTextContextMenu } from './text-context-menu';
@@ -65,6 +66,7 @@ import {
   startedAtLogin,
   syncLaunchAtLogin,
 } from './login-item';
+import { loginAtLoginAfterFailure } from './login-item-policy';
 import {
   createApplicationMenuTemplate,
   createTrayMenuTemplate,
@@ -471,28 +473,78 @@ app.whenReady().then(async () => {
       () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
     );
   }
-  const initialSettings = getSettings();
+  let initialSettings = getSettings();
+  const executablePath = app.getPath('exe');
+  const storedModelLocationKeys = [
+    'mfrModelPath',
+    'mfrDownloadDirectory',
+    'textellerModelPath',
+    'textellerDownloadDirectory',
+    'screen2texModelPath',
+    'screen2texDownloadDirectory',
+  ] as const;
+  const rejectedModelPaths: Partial<AppSettings> = {};
+  // A path we cannot canonicalize is unsafe to claim during migration, even if it stays saved.
+  const skippedMigrationPaths = new Set<(typeof storedModelLocationKeys)[number]>();
+  // Validate persisted paths before migration can write managed-download markers or restore a model.
+  for (const key of storedModelLocationKeys) {
+    const directory = initialSettings[key];
+    if (!directory) continue;
+    if (!path.isAbsolute(directory)) {
+      rejectedModelPaths[key] = '';
+      skippedMigrationPaths.add(key);
+      console.warn(`Clearing relative stored ${key}; model locations must be absolute.`);
+      continue;
+    }
+    try {
+      if (
+        !isModelOutsideAppInstallation(directory, app.isPackaged, process.platform, executablePath)
+      ) {
+        rejectedModelPaths[key] = '';
+        skippedMigrationPaths.add(key);
+        console.warn(`Clearing stored ${key} inside the application bundle.`);
+      }
+    } catch (error) {
+      // Preserve the saved value for repair, but do not let migration claim an unverified folder.
+      skippedMigrationPaths.add(key);
+      console.warn(`Could not validate stored ${key}; skipping it during model migration:`, error);
+    }
+  }
+  if (Object.keys(rejectedModelPaths).length > 0) {
+    initialSettings = { ...initialSettings, ...rejectedModelPaths };
+    try {
+      setSettings(rejectedModelPaths);
+    } catch (error) {
+      console.warn('Could not clear stored model paths inside the application bundle:', error);
+    }
+  }
+  // Only validated saved paths may guide legacy adoption; unsafe paths must not gain ownership.
+  const migrationPath = (key: (typeof storedModelLocationKeys)[number]) =>
+    skippedMigrationPaths.has(key) ? undefined : initialSettings[key] || undefined;
   await adoptLegacyManagedDownloads(app.getPath('userData'), {
-    downloadRoot: initialSettings.mfrDownloadDirectory || undefined,
-    modelPath: initialSettings.mfrModelPath || undefined,
-    textellerDownloadRoot: initialSettings.textellerDownloadDirectory || undefined,
-    textellerModelPath: initialSettings.textellerModelPath || undefined,
+    downloadRoot: migrationPath('mfrDownloadDirectory'),
+    modelPath: migrationPath('mfrModelPath'),
+    textellerDownloadRoot: migrationPath('textellerDownloadDirectory'),
+    textellerModelPath: migrationPath('textellerModelPath'),
   }).catch((error) => console.warn('Could not register existing model downloads:', error));
   initDb();
   launchAtLogin = initialSettings.launchAtLogin;
   autoCheckUpdates = initialSettings.autoCheckUpdates;
   try {
-    syncLaunchAtLogin(launchAtLogin);
+    launchAtLogin = syncLaunchAtLogin(launchAtLogin);
   } catch (error) {
     console.warn('Could not register OpenMathpix to start at sign-in:', error);
   }
   mainWindow = createMainWindow();
   const settingsService = createSettingsService({
     read: getSettings,
-    assertModelDirectory: (directory) => {
-      if (app.isPackaged)
-        assertModelOutsideInstallation(directory, path.dirname(app.getPath('exe')));
-    },
+    assertModelDirectory: (directory) =>
+      assertModelOutsideAppInstallation(
+        directory,
+        app.isPackaged,
+        process.platform,
+        app.getPath('exe'),
+      ),
     persist: (input, verifiedEngine) => {
       const updates = validateSettingsUpdates(input);
       const previous = getSettings();
@@ -530,15 +582,38 @@ app.whenReady().then(async () => {
         error: error instanceof Error ? error.message : 'Connection failed',
       }),
     changed: (settings) => {
+      let changedSettings = settings;
       void broadcastEngineStatuses();
       // Free the previous engine's model as soon as another engine is in use.
       releaseUnusedModels(settings.ocrEngine);
       if (settings.launchAtLogin !== launchAtLogin) {
-        launchAtLogin = settings.launchAtLogin;
+        let effectiveSetting = settings.launchAtLogin;
         try {
-          setLaunchAtLogin(launchAtLogin);
+          effectiveSetting = setLaunchAtLogin(effectiveSetting);
         } catch (error) {
           console.warn('Could not change the sign-in entry:', error);
+          if (process.platform === 'darwin') {
+            try {
+              effectiveSetting = loginAtLoginAfterFailure(
+                launchAtLogin ?? settings.launchAtLogin,
+                app.getLoginItemSettings().openAtLogin,
+              );
+            } catch (readError) {
+              console.warn('Could not confirm the macOS Login Items state:', readError);
+              effectiveSetting = launchAtLogin ?? settings.launchAtLogin;
+            }
+          }
+        }
+        // Persist and return the OS's effective state when ad-hoc macOS registration fails.
+        launchAtLogin = effectiveSetting;
+        if (effectiveSetting !== settings.launchAtLogin) {
+          changedSettings = { ...settings, launchAtLogin: effectiveSetting };
+          try {
+            setSettings({ launchAtLogin: effectiveSetting });
+          } catch (error) {
+            console.warn('Could not save the effective sign-in setting:', error);
+            setLaunchAtLoginOverride(effectiveSetting);
+          }
         }
       }
       if (settings.autoCheckUpdates !== autoCheckUpdates) {
@@ -556,11 +631,12 @@ app.whenReady().then(async () => {
       }
       for (const win of BrowserWindow.getAllWindows()) {
         try {
-          if (!win.isDestroyed()) win.webContents.send(IPC.SETTINGS_CHANGED, settings);
+          if (!win.isDestroyed()) win.webContents.send(IPC.SETTINGS_CHANGED, changedSettings);
         } catch {
           // A closing renderer must not turn a successful commit into a failed update.
         }
       }
+      return changedSettings;
     },
   });
   updateSettings = settingsService.update;
@@ -611,9 +687,7 @@ app.whenReady().then(async () => {
           return settingsService.update({ ocrEngine: selectedEngine });
         }
       })
-      .catch(() => {
-        // Model status carries a user-facing error; keep the saved configuration for repair.
-      });
+      .catch((error) => console.warn('Could not restore the saved local model:', error));
 });
 
 app.on('window-all-closed', () => {

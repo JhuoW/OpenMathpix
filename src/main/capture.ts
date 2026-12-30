@@ -1,6 +1,5 @@
 import {
   BrowserWindow,
-  desktopCapturer,
   screen,
   ipcMain,
   nativeImage,
@@ -16,12 +15,14 @@ import {
   nativeSize,
   normalizedCropBounds,
   overlayWindowOptions,
+  sameDisplayLayout,
   sizeKey,
 } from './capture-geometry';
 import { matchCapturesToDisplays } from './display-marker';
 import { missingDisplays } from './display-match';
 import { afterSnipWindow, isOnScreen } from './snip-window';
 import { getScreenSources, macScreenCaptureFailureMessage } from './capture-permission';
+import { hasPendingCaptureSourceRequests, requestCaptureSources } from './capture-sources';
 
 interface Overlay {
   window: BrowserWindow;
@@ -50,6 +51,8 @@ export interface SnipOptions {
  */
 const REVEAL_AFTER_FRAMES = 4;
 const REVEAL_TIMEOUT_MS = 500;
+// Release a stalled permission prompt; capture-sources keeps late native requests gated.
+const CAPTURE_SOURCE_TIMEOUT_MS = 60_000;
 
 async function revealWhenPainted(window: BrowserWindow): Promise<void> {
   const painted = window.webContents
@@ -76,6 +79,17 @@ export async function startSnip(
   options: SnipOptions = { afterSnip: () => 'window' },
 ): Promise<void> {
   if (snipInProgress || mainWindow.isDestroyed()) return;
+  // getSources cannot be cancelled natively; do not overlap a retry with a late prompt/request.
+  if (hasPendingCaptureSourceRequests()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    mainWindow.webContents.send(
+      IPC.SNIP_ERROR,
+      'A previous screen capture request is still pending. Finish or dismiss its system prompt, or restart OpenMathpix before trying again.',
+    );
+    return;
+  }
   snipInProgress = true;
   // A snip started from the tray or hotkey must not pop up a window that was hidden.
   const wasOnScreen = isOnScreen({
@@ -86,16 +100,19 @@ export async function startSnip(
   // Each display has its own overlay and normalized coordinate space.
   const overlays = new Map<number, Overlay>();
   const revealWhenReady = options.transparent === true && process.platform === 'win32';
+  const captureAbort = new AbortController();
   let finished = false;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
 
   function finish(imageBase64?: string): void {
     if (finished) return;
     finished = true;
+    captureAbort.abort();
     clearTimeout(readyTimer);
     ipcMain.removeListener(IPC.OVERLAY_READY, onReady);
     ipcMain.removeListener(IPC.OVERLAY_SELECTION, onSelection);
     ipcMain.removeListener(IPC.OVERLAY_CANCEL, onCancel);
+    screen.removeListener('display-added', onDisplayChanged);
     screen.removeListener('display-removed', onDisplayChanged);
     screen.removeListener('display-metrics-changed', onDisplayChanged);
     for (const { window } of overlays.values()) {
@@ -172,22 +189,32 @@ export async function startSnip(
   }
 
   function onDisplayChanged(): void {
-    // Previously captured bounds are no longer safe to use.
-    finish();
+    if (process.platform === 'darwin') {
+      fail(new Error('The display layout changed during capture. Please try again.'));
+    } else {
+      // Preserve the existing Windows/Linux cancellation behavior without stale overlays.
+      finish();
+    }
   }
 
   try {
+    // Subscribe before any async capture/permission wait so a topology change cannot stale
+    // the display/source mapping. `finish` removes these listeners on every exit path.
+    screen.on('display-added', onDisplayChanged);
+    screen.on('display-removed', onDisplayChanged);
+    screen.on('display-metrics-changed', onDisplayChanged);
     if (wasOnScreen) {
       mainWindow.hide();
       // Let the window disappear before the desktop is captured.
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
-    if (mainWindow.isDestroyed()) {
+    if (finished || mainWindow.isDestroyed()) {
       finish();
       return;
     }
 
     const displays = screen.getAllDisplays();
+    if (finished) return;
     if (displays.length === 0) throw new Error('No display is available for screen capture.');
     // Capture each display at its own resolution (one request per distinct resolution).
     const sizes = captureSizes(displays);
@@ -195,7 +222,19 @@ export async function startSnip(
       getScreenSources(
         process.platform,
         () => systemPreferences.getMediaAccessStatus('screen'),
-        () => desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size }),
+        async () => {
+          const sources = await requestCaptureSources(
+            size,
+            CAPTURE_SOURCE_TIMEOUT_MS,
+            captureAbort.signal,
+          );
+          if (sources) return sources;
+          throw new Error(
+            captureAbort.signal.aborted
+              ? 'Screen capture was cancelled.'
+              : 'Screen capture took too long. Check the system permission prompt and try again.',
+          );
+        },
       );
     let capturesBySize: Map<string, Electron.DesktopCapturerSource[]>;
     if (process.platform === 'darwin') {
@@ -203,9 +242,11 @@ export async function startSnip(
       if (!firstSize) throw new Error('No display is available for screen capture.');
       // The first request may trigger macOS consent; do not race multiple permission prompts.
       const firstSources = await getSources(firstSize);
+      if (finished) return;
       const remainingCaptures = await Promise.all(
         remainingSizes.map(async (size) => [sizeKey(size), await getSources(size)] as const),
       );
+      if (finished) return;
       capturesBySize = new Map([[sizeKey(firstSize), firstSources], ...remainingCaptures]);
     } else {
       capturesBySize = new Map(
@@ -214,10 +255,24 @@ export async function startSnip(
         ),
       );
     }
+    if (finished) return;
+    if (!sameDisplayLayout(displays, screen.getAllDisplays())) {
+      // Some desktop capture backends can miss or delay their display-change event.
+      onDisplayChanged();
+      return;
+    }
     // Windows only: without DirectX capture, Electron does not say which display a capture shows.
     const captures = [...capturesBySize.values()].flat();
     const captureIds =
-      process.platform === 'win32' ? await matchCapturesToDisplays(displays, captures) : undefined;
+      process.platform === 'win32'
+        ? await matchCapturesToDisplays(displays, captures, captureAbort.signal)
+        : undefined;
+    if (finished) return;
+    // The Windows marker matcher is asynchronous; recheck in case a display event was missed.
+    if (!sameDisplayLayout(displays, screen.getAllDisplays())) {
+      onDisplayChanged();
+      return;
+    }
     if (mainWindow.isDestroyed()) {
       finish();
       return;
@@ -227,8 +282,6 @@ export async function startSnip(
     ipcMain.on(IPC.OVERLAY_READY, onReady);
     ipcMain.on(IPC.OVERLAY_SELECTION, onSelection);
     ipcMain.on(IPC.OVERLAY_CANCEL, onCancel);
-    screen.on('display-removed', onDisplayChanged);
-    screen.on('display-metrics-changed', onDisplayChanged);
 
     for (const display of displays) {
       const sources = capturesBySize.get(sizeKey(nativeSize(display))) ?? [];
@@ -292,6 +345,12 @@ export async function startSnip(
           : process.platform === 'darwin'
             ? macScreenCaptureFailureMessage(systemPreferences.getMediaAccessStatus('screen'))
             : 'Unable to capture a display. Check screen recording permissions and try again.',
+      );
+    }
+    if (process.platform === 'darwin' && overlays.size !== displays.length) {
+      // Never present a Mac snip over only part of the desktop.
+      throw new Error(
+        'OpenMathpix could not capture every display. Check Screen Recording permissions and try again.',
       );
     }
     if (process.platform === 'darwin') options.onScreenCaptureReady?.();

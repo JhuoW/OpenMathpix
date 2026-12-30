@@ -25,6 +25,8 @@ const MODEL_NAMES = {
   texteller: new Set(TEXTELLER_FILES.flatMap(({ name }) => [name, `${name}.part`])),
   screen2tex: new Set(SCREEN2TEX_FILES.flatMap(({ name }) => [name, `${name}.part`])),
 };
+// screen2tex shipped with managed-download markers, so it has no pre-ledger cache to migrate.
+const LEGACY_MODEL_NAMES: readonly (keyof typeof MODEL_NAMES)[] = ['mfr-1.5', 'texteller'];
 
 function modelNames(directory: string): Set<string> {
   return MODEL_NAMES[basename(dirname(directory)) as keyof typeof MODEL_NAMES];
@@ -41,6 +43,7 @@ interface DownloadLedger {
 }
 
 const writes = new Map<string, Promise<unknown>>();
+/** Serialize per-profile ledger changes so concurrent downloads cannot overwrite each other. */
 function serialize<T>(profile: string, operation: () => Promise<T>): Promise<T> {
   const key = resolve(profile).toLowerCase();
   const task = (writes.get(key) || Promise.resolve()).then(operation);
@@ -130,6 +133,7 @@ async function readLedger(profile: string): Promise<DownloadLedger> {
 async function writeLedger(profile: string, ledger: DownloadLedger): Promise<void> {
   await regularDirectory(profile);
   await mkdir(profile, { recursive: true });
+  // Replace the registry atomically; a process exit must not leave partially written JSON.
   const temporary = join(profile, `.${DOWNLOAD_LEDGER}-${randomUUID()}.tmp`);
   await writeFile(temporary, JSON.stringify(ledger, null, 2), { flag: 'wx' });
   try {
@@ -162,22 +166,29 @@ export function registerManagedDownload(profile: string, directory: string): Pro
   return serialize(profile, async () => {
     if (!isManagedModelLayout(directory)) throw new Error('Invalid managed model directory.');
     const target = resolve(directory);
-    await regularDirectory(target);
+    const targetExists = await regularDirectory(target);
     const ledger = await readLedger(profile);
+    const previous = ledger.downloads.find((entry) => resolve(entry.directory) === target);
+    const marker = targetExists ? await readMarker(target) : undefined;
+    // The ledger token is ownership evidence; never repair a missing or replaced marker here.
+    if (previous && (!targetExists || marker !== previous.token)) {
+      throw new Error(`Model ownership could not be verified. No files were changed: ${target}`);
+    }
+    const token = previous?.token ?? marker ?? randomUUID();
     await mkdir(target, { recursive: true });
-    const token = (await readMarker(target)) || randomUUID();
     await writeFile(
       join(target, DOWNLOAD_MARKER),
       JSON.stringify({ version: 1, appId: APP_ID, token }),
     );
-    const previous = ledger.downloads.find((entry) => resolve(entry.directory) === target);
-    if (previous) previous.token = token;
-    else ledger.downloads.push({ directory: target, token });
+    if (!previous) ledger.downloads.push({ directory: target, token });
     await writeLedger(profile, ledger);
   });
 }
 
-/** Migrate only the app's known cache layout, never an arbitrary imported-model folder. */
+/**
+ * Migrate known pre-registry caches, never an arbitrary imported-model folder.
+ * screen2tex was introduced with marker registration, so its downloads are already in the ledger.
+ */
 export async function adoptLegacyManagedDownloads(
   profile: string,
   settings: {
@@ -208,7 +219,7 @@ export async function adoptLegacyManagedDownloads(
     }
   }
   for (const root of roots) {
-    for (const model of Object.keys(MODEL_NAMES)) {
+    for (const model of LEGACY_MODEL_NAMES) {
       const parent = join(root, 'models', model);
       if (!(await regularDirectory(parent))) continue;
       for (const name of await readdir(parent)) {
@@ -239,6 +250,22 @@ export async function isManagedDownload(profile: string, directory: string): Pro
   if (!entry) return false;
   if (!(await regularDirectory(directory))) return true; // A missing download remains repairable.
   return (await readMarker(directory)) === entry.token;
+}
+
+export type ManagedDownloadInspection =
+  | { verified: true; managed: boolean }
+  | { verified: false; error: unknown };
+
+/** Preserve ownership errors as indeterminate instead of mistaking them for imported files. */
+export async function inspectManagedDownload(
+  profile: string,
+  directory: string,
+): Promise<ManagedDownloadInspection> {
+  try {
+    return { verified: true, managed: await isManagedDownload(profile, directory) };
+  } catch (error) {
+    return { verified: false, error };
+  }
 }
 
 interface RemovalTarget {
