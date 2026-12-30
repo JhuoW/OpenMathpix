@@ -129,6 +129,7 @@ export function parseChecksum(text: string, name: string): string {
   return match[1].toLowerCase();
 }
 
+/** Select the Windows installer for in-app updating; macOS releases are installed from their DMG. */
 export function readLatestRelease(value: unknown, current: string): ReleaseCheck {
   if (!value || typeof value !== 'object') throw new Error('Invalid release response.');
   const release = value as Record<string, unknown>;

@@ -29,8 +29,9 @@ let lastProgress = 0;
 export const updateFolder = () => join(app.getPath('temp'), 'openmathpix-update');
 
 /**
- * Only an installed Windows copy replaces itself. Development runs and the portable build
- * (which runs from a temporary folder) open the release page instead.
+ * Only an installed Windows copy can replace itself: releases publish a verified NSIS installer.
+ * The macOS preview ships a DMG and must be updated manually because it is ad-hoc signed and
+ * unnotarized; development and portable builds also open the release page instead.
  */
 export const canInstallUpdates = () =>
   app.isPackaged && process.platform === 'win32' && !process.env.PORTABLE_EXECUTABLE_FILE;

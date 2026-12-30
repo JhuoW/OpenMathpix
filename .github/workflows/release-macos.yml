@@ -1,0 +1,123 @@
+name: macOS release
+
+# Builds the macOS DMG (Apple Silicon only) and attaches it to a release:
+# - a new tag: the draft that the Windows workflow (release.yml) creates;
+# - a manual run: the existing draft named by release_tag. Leave it empty to only build and test.
+# Like the Linux workflow, this only uploads assets; the maintainer edits the release description.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing draft release to attach the macOS DMG to (e.g. v2026.11.15). Empty = build and test only.
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    # macos-latest currently runs on Apple Silicon; the check below guards against image changes.
+    runs-on: macos-latest
+    # Wait for the Windows release and finish packaging within the same timeout.
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      # Only tag pushes pick up github.ref_name; manual runs stay build-only unless asked to attach.
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+      ONNXRUNTIME_NODE_INSTALL: skip
+      # Force the same ad-hoc signing used on CI, even if a certificate is added to a runner later.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require an Apple Silicon runner
+        run: |
+          if [ "$(uname -m)" != "arm64" ]; then
+            echo "Expected an Apple Silicon runner (arm64), got $(uname -m)." >&2
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Types, lint, unit tests, and the production renderer/main build.
+      - run: npm run check
+      - run: npm run format:check
+      - run: npm run icons
+      - name: Build the macOS DMG
+        run: npx electron-builder --config electron-builder.yml --mac dmg --arm64 --publish never
+      - name: Verify the packaged app
+        run: |
+          set -euo pipefail
+          app="dist/mac-arm64/OpenMathpix.app"
+          executable="$app/Contents/MacOS/OpenMathpix"
+          info="$app/Contents/Info.plist"
+          onnx="$app/Contents/Resources/app.asar.unpacked/node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64"
+
+          test -x "$executable"
+          /usr/libexec/PlistBuddy -c 'Print :NSScreenCaptureUsageDescription' "$info" > /dev/null
+          test -s "$onnx/onnxruntime_binding.node"
+          test -s "$onnx/libonnxruntime.1.dylib"
+          for binary in "$executable" "$onnx/onnxruntime_binding.node" "$onnx/libonnxruntime.1.dylib"; do
+            architectures="$(lipo -archs "$binary")"
+            if [ "$architectures" != "arm64" ]; then
+              echo "Expected an arm64-only binary: $binary ($architectures)" >&2
+              exit 1
+            fi
+          done
+
+          codesign --verify --deep --strict "$app"
+          signature="$(codesign -dv --verbose=4 "$app" 2>&1)"
+          printf '%s\n' "$signature"
+          printf '%s\n' "$signature" | grep -Fq 'Signature=adhoc'
+          entitlements="$(codesign -d --entitlements :- "$app" 2>&1)"
+          for entitlement in \
+            com.apple.security.cs.allow-jit \
+            com.apple.security.cs.allow-unsigned-executable-memory \
+            com.apple.security.cs.disable-library-validation; do
+            printf '%s\n' "$entitlements" | grep -Fq "<key>$entitlement</key>"
+          done
+
+      - name: Checksums
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          dmg="OpenMathpix-$version-arm64.dmg"
+          test -s "dist/$dmg"
+          hdiutil verify "dist/$dmg"
+          cd dist
+          shasum -a 256 "$dmg" > "$dmg.sha256"
+          cat "$dmg.sha256"
+          shasum -a 256 -c "$dmg.sha256"
+      - name: Save the DMG for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenMathpix-macOS-arm64
+          path: |
+            dist/OpenMathpix-*-arm64.dmg
+            dist/OpenMathpix-*-arm64.dmg.sha256
+          if-no-files-found: error
+      - name: Attach the DMG to the existing draft release
+        if: env.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            # A new tag: Windows creates the draft release in parallel; wait up to 45 minutes.
+            for attempt in $(seq 1 90); do
+              if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then break; fi
+              if [ "$attempt" -eq 90 ]; then
+                echo "Timed out waiting for the Windows workflow to create $RELEASE_TAG." >&2
+                exit 1
+              fi
+              sleep 30
+            done
+          fi
+          # A manual run only attaches to an existing draft; it never creates a release or tag.
+          gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' | grep -qx true
+          version="$(node -p "require('./package.json').version")"
+          dmg="dist/OpenMathpix-$version-arm64.dmg"
+          gh release upload "$RELEASE_TAG" --clobber "$dmg" "$dmg.sha256"

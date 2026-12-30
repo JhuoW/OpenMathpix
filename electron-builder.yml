@@ -33,6 +33,10 @@ extraResources:
 mac:
   # Icon Composer variants provide macOS light/dark/tinted appearances; other platforms use their existing icons.
   icon: build/icon-mac.icon
+  # No Developer ID certificate is available. Ad-hoc signing keeps Electron's hardened helpers loadable,
+  # but does not satisfy Gatekeeper or provide notarization.
+  identity: '-'
+  hardenedRuntime: true
   extendInfo:
     NSScreenCaptureUsageDescription: >-
       OpenMathpix captures your screen so you can select a formula for recognition.
