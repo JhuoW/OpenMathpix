@@ -222,8 +222,35 @@ npx electron-builder --config electron-builder.linux.yml --linux --publish never
 
 ## 隐私
 
-使用本地模型时，图片在你的电脑上识别，不会上传。OpenMathpix 只在下载模型或你点击
-**帮助 → 检查更新** 时联网。如果连接了 PaddleOCR，截图会发送到你配置的服务。
+OpenMathpix 没有账号、广告或数据统计，开发者不会收到你的图片、识别结果或设置。
+
+**图片如何识别**
+
+截图时，OpenMathpix 在内存中截取屏幕，只识别你框选的区域。
+
+- **本地模型**（screen2tex、MFR-1.5 和 TexTeller）在你的电脑上运行，图片不会上传。
+- **PaddleOCR** 是可选功能，连接之前不会启用。它是由你自己选择的第三方服务或自建服务。用它识别时，每张图片会连同处理选项和你的访问令牌一起发送给该服务，由该服务按照它自己的隐私政策处理。
+
+**保存了什么，如何删除**
+
+所有数据都保存在你的电脑上，Windows 在 `%APPDATA%\openmathpix`，Linux 在 `~/.config/openmathpix`：
+
+| 数据 | 保留多久 | 如何删除 |
+| --- | --- | --- |
+| **历史记录**：每次识别的结果、时间和预览图（宽度不超过 200 像素），不保存完整截图 | 最近 100 条，更早的会自动删除；可在 **设置 → 通用** 中改为 10～500 条 | 在 **历史记录** 页逐条删除，或点击 **全部清空** |
+| **模型**：下载到上述文件夹或你选择的位置 | 直到你删除 | **设置 → 识别 → 卸载**；导入的模型文件夹不会被删除 |
+| **设置**，包括 PaddleOCR 的服务地址和访问令牌；令牌由操作系统提供的保护机制加密 | 直到你修改或删除 | 退出 OpenMathpix（右键点击托盘图标，选择 **退出**），再删除上述文件夹中的 `config.json`。所有设置会恢复默认，历史记录和模型文件会保留 |
+
+如需一次删除全部数据，请在卸载 OpenMathpix 时选择 **删除我的所有数据**。在 Linux 上，卸载会保留数据，请再手动删除上述文件夹。
+
+**什么时候会联网**
+
+- **更新**：每天最多一次向 GitHub 查询最新版本，你点击 **帮助 → 检查更新** 时也会查询。如需关闭每天的自动检查，请在 **设置 → 通用** 中取消勾选 **自动检查更新**。只有你选择下载时，才会下载更新。
+- **模型**：由你点击下载，文件来自 Hugging Face，或你选择的镜像站 hf-mirror.com。
+- **PaddleOCR**：仅在你连接之后。
+- **拼写检查**：OpenMathpix 所用的 Electron 框架可能会从 Google 下载词典，不会发送你输入的内容。
+
+检查更新和下载时不会附带个人信息，但和访问任何网站一样，对方服务器能看到你的 IP 地址。
 
 ## 参与贡献
 
@@ -234,11 +261,11 @@ npx electron-builder --config electron-builder.linux.yml --linux --publish never
 ## 下载统计
 
 <p align="center">
-  <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E9%87%8F-1%2C039-2563eb?logo=github" alt="下载量 1,039" height="28" />
+  <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E9%87%8F-1%2C320-2563eb?logo=github" alt="下载量 1,320" height="28" />
 </p>
 
 <p align="center">
-  截至 2026 年 12 月 18 日，OpenMathpix 累计被下载 <b>1,039</b> 次。
+  截至 2027 年 1 月 1 日，OpenMathpix 累计被下载 <b>1,320</b> 次。
 </p>
 
 ## 许可证

@@ -238,9 +238,46 @@ npx electron-builder --config electron-builder.linux.yml --linux --publish never
 
 ## Privacy
 
-With a local model, images are recognized on your computer and are never uploaded. OpenMathpix
-goes online only to download a model or when you choose **Help → Check for Updates**. If you
-connect PaddleOCR, your snips are sent to the service you configured.
+OpenMathpix has no accounts, ads or analytics. Its developers never receive your images, results or
+settings.
+
+**How images are recognized**
+
+When you snip, OpenMathpix captures your screen in memory and recognizes only the area you select.
+
+- **Local models** (screen2tex, MFR-1.5 and TexTeller) run on your computer. Your images are never
+  uploaded.
+- **PaddleOCR** is optional and off until you connect it. It is a third-party or self-hosted service
+  that you choose. Every image you recognize with it is sent to that service, together with the
+  processing options and your access token. The service processes them under its own privacy policy.
+
+**What is stored, and how to delete it**
+
+Everything is stored on your computer, in `%APPDATA%\openmathpix` on Windows and
+`~/.config/openmathpix` on Linux:
+
+| Data | How long it is kept | How to delete it |
+| --- | --- | --- |
+| **History:** the result, the time and a preview (at most 200 pixels wide) of each recognized image. Full screenshots are not saved. | The latest 100 entries; older ones are deleted automatically. You can choose 10 to 500 in **Settings → General**. | Delete single entries or use **Clear All** on the **History** page. |
+| **Models** you download, here or in a folder you choose | Until you delete them | **Settings → Recognition → Uninstall**. Model folders you imported are never deleted. |
+| **Settings**, including your PaddleOCR address and access token. The token is encrypted with your operating system's protection. | Until you change or delete them | Exit OpenMathpix (right-click its tray icon and choose **Exit**), then delete `config.json` in the folder above. This resets all settings; your history and model files are kept. |
+
+To delete everything at once, uninstall OpenMathpix and choose **Delete all my data**. On Linux,
+uninstalling keeps your data, so delete the folder above as well.
+
+**When OpenMathpix goes online**
+
+- **Updates:** it asks GitHub for the latest version at most once a day, and when you choose
+  **Help → Check for Updates**. To turn the daily check off, go to **Settings → General** and clear
+  **Check for updates automatically**. An update is downloaded only when you ask for it.
+- **Models:** when you start a download, the files come from Hugging Face, or from hf-mirror.com if
+  you select it.
+- **PaddleOCR:** only if you have connected it.
+- **Spell checking:** Electron, the framework OpenMathpix is built on, may download a dictionary from
+  Google. What you type is not sent.
+
+Update checks and downloads contain no personal data, but like any website, those servers can see
+your IP address.
 
 ## Call for Contributions
 
@@ -253,11 +290,11 @@ Have an idea or want to help? [Open an issue](https://github.com/JhuoW/OpenMathp
 ## Download Statistics
 
 <p align="center">
-  <img src="https://img.shields.io/badge/downloads-1%2C039-2563eb?logo=github" alt="1,039 downloads" height="28" />
+  <img src="https://img.shields.io/badge/downloads-1%2C320-2563eb?logo=github" alt="1,320 downloads" height="28" />
 </p>
 
 <p align="center">
-  As of 18 Dec 2026, OpenMathpix has been downloaded <b>1,039</b> times.
+  As of 1 Jan 2027, OpenMathpix has been downloaded <b>1,320</b> times.
 </p>
 
 ## License
