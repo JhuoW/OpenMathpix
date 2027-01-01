@@ -38,7 +38,8 @@ interface SettingsDependencies {
   testCloud(settings: AppSettings): Promise<void>;
   validationStarted?(settings: AppSettings): void;
   validationFailed?(settings: AppSettings, error: unknown): void;
-  changed(settings: AppSettings): void;
+  /** Return the effective settings after applying platform preferences such as Login Items. */
+  changed(settings: AppSettings): AppSettings | void;
 }
 
 const recognitionKeys = [
@@ -134,8 +135,9 @@ export function createSettingsService(deps: SettingsDependencies) {
       deps.persist(updates, connect && next.ocrEngine === 'paddleocr' ? next.ocrEngine : undefined);
       for (const model of prepared) model.commit();
       const saved = deps.read();
-      deps.changed(saved);
-      return saved;
+      // Platform integrations may adjust a preference after persistence; return that effective
+      // snapshot so the requesting renderer does not keep displaying a rejected value.
+      return deps.changed(saved) ?? saved;
     } catch (error) {
       if (connect && next.ocrEngine === 'paddleocr') deps.validationFailed?.(next, error);
       throw error;

@@ -35,7 +35,7 @@
   matrix-heavy formulas. Each downloads once with one click and then works offline.
 - **Paste-ready output.** Copy as LaTeX, `$…$`, `$$…$$`, `\[…\]`, an `equation` environment, or
   MathML for an editable Microsoft Word equation. Need a picture instead? **Copy Image** or **Save Image…** as PNG or SVG.
-- English and 简体中文 interface, light and dark themes, and in-app updates.
+- English and 简体中文 interface, light and dark themes, and update notifications.
 
 ## Download
 
@@ -46,6 +46,47 @@
    `.sha256` checksum you can compare with `certutil -hashfile <file> SHA256`.
 3. Local models need the [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe),
    which most PCs already have. If a model fails to load, install it and try again.
+
+<details>
+<summary><b>macOS (Apple Silicon preview)</b></summary>
+
+<br />
+
+OpenMathpix now has a preview for Apple Silicon Macs.
+Intel Macs aren't supported.
+Download **OpenMathpix-&lt;version&gt;-arm64.dmg** and the matching `.sha256` file from the [latest release](https://github.com/JhuoW/OpenMathpix/releases/latest), then check the download:
+
+```sh
+shasum -a 256 -c OpenMathpix-*-arm64.dmg.sha256
+```
+
+Open the DMG, drag **OpenMathpix.app** to **Applications**, then eject the DMG.
+
+We don't have an Apple Developer ID certificate, so the app is ad-hoc signed and not notarized.
+macOS may warn that it can't verify the developer.
+After checking the checksum, you can remove the download quarantine from OpenMathpix and launch it from Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/OpenMathpix.app
+open /Applications/OpenMathpix.app
+```
+
+This skips Gatekeeper's usual first-open check for this app copy only; it does not turn off Gatekeeper for other apps.
+If you'd rather approve it in macOS, try opening the app once, then choose **Open Anyway** for OpenMathpix under **System Settings → Privacy & Security → Security**.
+
+The first time you snip, macOS asks for Screen Recording access.
+Allow OpenMathpix in **System Settings → Privacy & Security → Screen Recording**, then choose **Quit & Reopen** when prompted.
+macOS may ask for permission again after an update.
+The encrypted PaddleOCR token may also trigger another Keychain access prompt after an update.
+**Start OpenMathpix when I sign in** is off by default on macOS.
+Electron warns that login-item registration may fail in unsigned, unnotarized builds, so check **System Settings → General → Login Items & Extensions** after enabling it.
+
+On macOS, **Help → Check for Updates** checks the latest version.
+When a newer version is available, choose **Open Download Page** to get the DMG; updates are not installed in-app.
+To update, quit OpenMathpix with **OpenMathpix → Exit**, download the new DMG and checksum, verify the checksum, then drag the app from the DMG into **Applications** and choose **Replace**.
+If Gatekeeper blocks the replacement, repeat the Terminal quarantine-removal command above before launching it.
+
+</details>
 
 <details>
 <summary><b>Linux (preview)</b></summary>
@@ -232,6 +273,8 @@ npm run check      # type check, lint, tests and production build
 npm run package    # build the Windows installer into dist/
 # On Linux: build the AppImage, .deb and .tar.gz into dist/linux/
 npx electron-builder --config electron-builder.linux.yml --linux --publish never
+# On Apple Silicon macOS: build the arm64 DMG into dist/
+npm run icons && npx electron-builder --config electron-builder.yml --mac dmg --arm64 --publish never
 ```
 
 </details>
@@ -283,7 +326,8 @@ your IP address.
 
 Bug reports, recognition improvements, UI refinements, translations, documentation and code contributions are all welcome.
 
-**Help bring OpenMathpix to macOS.** (*I'm still saving up for a Mac* 😄) We especially welcome contributors who can help develop and test a Mac version, including screen capture permissions, native window and menu behavior, and packaging for Apple Silicon and Intel Macs.
+**Help us test the macOS preview.** The first release supports Apple Silicon only, not Intel Macs.
+If you try it, reports about Screen Recording consent, native windows and menus, and installation are especially useful.
 
 Have an idea or want to help? [Open an issue](https://github.com/JhuoW/OpenMathpix/issues) to discuss it, or [submit a pull request](https://github.com/JhuoW/OpenMathpix/pulls).
 

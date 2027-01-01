@@ -4,6 +4,8 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { useAppStore } from '../store';
 import { useI18n } from '../hooks/useI18n';
+import { defaultSnipHotkey } from '../../shared/settings';
+import { isMacPlatform } from '../hotkey';
 import { isEdited } from '../result-edit';
 import type { OCRResult } from '../../shared/types';
 import FormulaPreview from './FormulaPreview';
@@ -89,7 +91,7 @@ function Preparing() {
 function EmptyState() {
   const { t } = useI18n();
   const { settings, showToast } = useAppStore();
-  const hotkey = settings?.snipHotkey ?? 'CommandOrControl+Shift+S';
+  const hotkey = settings?.snipHotkey ?? defaultSnipHotkey(isMacPlatform() ? 'darwin' : 'other');
   return (
     <div className="flex-1 flex items-center justify-center px-6">
       <div className="w-full max-w-sm text-center">

@@ -1,9 +1,9 @@
 import React from 'react';
 import { acceleratorFromKey, isMacPlatform } from '../hotkey';
 import { useI18n } from '../hooks/useI18n';
+import { defaultSnipHotkey } from '../../shared/settings';
 import Kbd from './Kbd';
 
-const DEFAULT_HOTKEY = 'CommandOrControl+Shift+S';
 const MODIFIER_KEYS = new Set(['Control', 'Alt', 'Shift', 'Meta', 'AltGraph', 'OS']);
 const isModifierKey = (key: string) => MODIFIER_KEYS.has(key);
 
@@ -15,6 +15,7 @@ interface HotkeyInputProps {
 /** Records a shortcut from a key press instead of asking for accelerator syntax. */
 export default function HotkeyInput({ value, onChange }: HotkeyInputProps) {
   const { t } = useI18n();
+  const defaultHotkey = defaultSnipHotkey(isMacPlatform() ? 'darwin' : 'other');
   const [recording, setRecording] = React.useState(false);
   const [noKeyHint, setNoKeyHint] = React.useState(false);
   const pressed = React.useRef({ modifier: false, key: false });
@@ -86,10 +87,10 @@ export default function HotkeyInput({ value, onChange }: HotkeyInputProps) {
             </span>
           )}
         </button>
-        {value !== DEFAULT_HOTKEY && (
+        {value !== defaultHotkey && (
           <button
             type="button"
-            onClick={() => onChange(DEFAULT_HOTKEY)}
+            onClick={() => onChange(defaultHotkey)}
             className="btn-secondary !py-2"
           >
             {t('Reset')}

@@ -5,6 +5,7 @@ import * as ort from 'onnxruntime-node';
 import type { MfrEngine, MfrRecognitionOptions, MfrRecognitionResult } from './mfr-engine';
 import { decodeScreen2tex } from './screen2tex-decode';
 import { checkScreen2texGuard } from './screen2tex-guard';
+import { localExecutionProviders } from './onnx-execution-providers';
 import {
   decodeScreen2texImage,
   isFlat,
@@ -110,7 +111,7 @@ export async function createScreen2texEngine(modelDir: string): Promise<Screen2t
   const indices = Array.from({ length: shape.layers }, (_, layer) => layer);
   const crossNames = indices.flatMap((layer) => [`cross_k${layer}`, `cross_v${layer}`]);
   const sessionOptions: ort.InferenceSession.SessionOptions = {
-    executionProviders: ['cpu'],
+    executionProviders: localExecutionProviders(),
     intraOpNumThreads: INTRA_OP_THREADS,
     interOpNumThreads: 1,
     executionMode: 'sequential',

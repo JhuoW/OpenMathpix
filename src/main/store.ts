@@ -1,7 +1,11 @@
 import Store from 'electron-store';
 import { safeStorage } from 'electron';
 import type { AppSettings } from '../shared/types';
-import { validateSettingsUpdates } from '../shared/settings';
+import {
+  defaultSnipHotkey,
+  migrateMacOSDefaultSnipHotkey,
+  validateSettingsUpdates,
+} from '../shared/settings';
 import { cloudConfigurationFingerprint, type CloudEngine } from './engine-configuration';
 import { installerLanguageUpdate, type InstallerLanguage } from './installer-language';
 import { languageForLocales } from './linux-desktop';
@@ -12,6 +16,8 @@ import { languageForLocales } from './linux-desktop';
  * keeps it.
  */
 const DEFAULT_OCR_ENGINE = 'screen2tex' as const;
+// On macOS the unsigned preview only registers a Login Item after the user opts in.
+const DEFAULT_LAUNCH_AT_LOGIN = process.platform !== 'darwin';
 
 const defaults = {
   ocrEngine: DEFAULT_OCR_ENGINE,
@@ -20,7 +26,7 @@ const defaults = {
   mfrDownloadDirectory: '',
   apiUrl: '',
   pipeline: 'PP-StructureV3' as const,
-  snipHotkey: 'CommandOrControl+Shift+S',
+  snipHotkey: defaultSnipHotkey(process.platform),
   defaultOutputFormat: 'latex' as const,
   historyLimit: 100,
   theme: 'system' as const,
@@ -30,7 +36,7 @@ const defaults = {
   latexCopyStyle: 'plain' as const,
   cleanLatex: true,
   modelSource: 'huggingface' as const,
-  launchAtLogin: true,
+  launchAtLogin: DEFAULT_LAUNCH_AT_LOGIN,
   autoCheckUpdates: true,
   encryptedToken: '',
   textellerModelPath: '',
@@ -54,8 +60,28 @@ type StoredSettings = Omit<AppSettings, 'accessToken'> & {
   systemLanguageApplied?: boolean;
   /** Windows: DirectX does not capture every monitor here, so start with GDI (capture-mode.ts). */
   gdiCapture?: boolean;
+  macSnipHotkeyMigrated?: boolean;
 };
 const store = new Store<StoredSettings>({ defaults });
+let launchAtLoginOverride: boolean | undefined;
+
+if (process.platform === 'darwin') {
+  const migration = migrateMacOSDefaultSnipHotkey(
+    store.get('snipHotkey'),
+    store.get('macSnipHotkeyMigrated') === true,
+  );
+  if (!store.get('macSnipHotkeyMigrated') || migration.hotkey !== store.get('snipHotkey')) {
+    try {
+      store.set({
+        snipHotkey: migration.hotkey,
+        macSnipHotkeyMigrated: migration.migrationApplied,
+      });
+    } catch (error) {
+      // A read-only profile must not prevent startup; the next writable run can retry migration.
+      console.warn('Could not migrate the macOS default snip shortcut:', error);
+    }
+  }
+}
 
 export function getLastUpdateCheck(): number | undefined {
   const value = store.get('lastUpdateCheck');
@@ -172,9 +198,14 @@ export function getSettings(): AppSettings {
     latexCopyStyle: store.get('latexCopyStyle', 'plain'),
     cleanLatex: store.get('cleanLatex', true),
     modelSource: store.get('modelSource', 'huggingface'),
-    launchAtLogin: store.get('launchAtLogin', true),
+    launchAtLogin: launchAtLoginOverride ?? store.get('launchAtLogin', DEFAULT_LAUNCH_AT_LOGIN),
     autoCheckUpdates: store.get('autoCheckUpdates', true),
   };
+}
+
+/** Let a read-only profile show the OS's effective Login Items state without writing it. */
+export function setLaunchAtLoginOverride(value: boolean): void {
+  launchAtLoginOverride = value;
 }
 
 export function isCloudConfigurationVerified(settings: AppSettings, engine: CloudEngine): boolean {
@@ -210,4 +241,6 @@ export function setSettings(updates: Partial<AppSettings>, verifiedEngine?: Clou
   }
   // Write the validated update in one operation, including the encrypted token.
   store.set(values);
+  // A successful explicit choice supersedes the temporary OS-derived override.
+  if (updates.launchAtLogin !== undefined) launchAtLoginOverride = undefined;
 }

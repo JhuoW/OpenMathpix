@@ -1,6 +1,7 @@
 // IPC channel names
 export const IPC = {
   START_SNIP: 'snip:start',
+  OPEN_SCREEN_RECORDING_SETTINGS: 'screen-capture:open-settings',
   SNIP_CAPTURED: 'snip:captured',
   SNIP_ERROR: 'snip:error',
   NAVIGATE: 'app:navigate',
@@ -179,7 +180,7 @@ export interface AppSettings {
   /** Tidy tokenized MFR output (spacing, redundant braces) without changing the formula. */
   cleanLatex: boolean;
   modelSource: ModelSource;
-  /** Start in the notification area when the user signs in to Windows. */
+  /** Start at sign-in on supported desktop platforms. */
   launchAtLogin: boolean;
   /** Look for a new release once a day and announce it in the window. */
   autoCheckUpdates: boolean;

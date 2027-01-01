@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import * as ort from 'onnxruntime-node';
 import sharp from 'sharp';
+import { localExecutionProviders } from './onnx-execution-providers';
 import {
   createDegenerationGuard,
   type MfrEngine,
@@ -252,7 +253,7 @@ export async function createTextellerEngine(modelDir: string): Promise<MfrEngine
   ).flat();
   const decoderCache = cacheNames.filter((name) => name.includes('.decoder.'));
   const sessionOptions: ort.InferenceSession.SessionOptions = {
-    executionProviders: ['cpu'],
+    executionProviders: localExecutionProviders(),
     intraOpNumThreads: Math.min(4, Math.max(2, Math.floor(availableParallelism() / 2))),
     interOpNumThreads: 1,
     executionMode: 'sequential',

@@ -5,6 +5,8 @@ import { settingsSession } from '../settings-session';
 import { useI18n } from '../hooks/useI18n';
 import { useLocalModel, type LocalModelController } from '../hooks/useLocalModel';
 import type { TranslationKey } from '../../shared/i18n';
+import { defaultSnipHotkey } from '../../shared/settings';
+import { isMacPlatform } from '../hotkey';
 import ModelTestView from './ModelTestView';
 import Kbd from './Kbd';
 import { CheckIcon, DownloadIcon, PlayIcon, SnipIcon } from './Icons';
@@ -236,7 +238,10 @@ function Progress({ model }: { model: LocalModelController }) {
 
 function TryIt({ model, onDone }: { model?: LocalModelController; onDone: () => void }) {
   const { t, message } = useI18n();
-  const hotkey = useAppStore((state) => state.settings?.snipHotkey) ?? 'CommandOrControl+Shift+S';
+  // Keep the displayed shortcut accurate before settings have loaded.
+  const hotkey =
+    useAppStore((state) => state.settings?.snipHotkey) ??
+    defaultSnipHotkey(isMacPlatform() ? 'darwin' : 'other');
   const showToast = useAppStore((state) => state.showToast);
   return (
     <div className="mt-6 rounded-lg border border-gray-200 p-4 dark:border-gray-700">

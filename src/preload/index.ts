@@ -20,6 +20,8 @@ import type {
 const api = {
   // Snipping
   startSnip: (): Promise<void> => ipcRenderer.invoke(IPC.START_SNIP),
+  openScreenRecordingSettings: (): Promise<void> =>
+    ipcRenderer.invoke(IPC.OPEN_SCREEN_RECORDING_SETTINGS),
   getHotkeyStatus: (retry = false): Promise<HotkeyStatus> =>
     ipcRenderer.invoke(IPC.HOTKEY_STATUS, retry),
   /** While a new hotkey is recorded, pressing the current one must not start a snip. */

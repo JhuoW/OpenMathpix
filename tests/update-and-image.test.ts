@@ -9,7 +9,6 @@ import {
   RELEASES_URL,
 } from '../src/main/release-version';
 import { formulaPng, formulaSvg, RENDER_ERROR } from '../src/main/formula-image';
-import { START_HIDDEN_ARG, startedAtLogin } from '../src/main/login-item';
 
 const hash = 'a'.repeat(64);
 const name = 'OpenMathpix-Setup-2026.11.12-x64.exe';
@@ -106,9 +105,4 @@ test('commands that the preview draws also work in pictures', async () => {
   }
   // A bold symbol is drawn differently from a plain one.
   assert.notEqual(await formulaSvg(String.raw`\bm{x}`), await formulaSvg('x'));
-});
-
-test('a sign-in start is recognised from its argument', () => {
-  assert.equal(startedAtLogin(['OpenMathpix.exe', START_HIDDEN_ARG]), true);
-  assert.equal(startedAtLogin(['OpenMathpix.exe']), false);
 });

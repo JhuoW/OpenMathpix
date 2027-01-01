@@ -10,6 +10,7 @@ import {
   shell,
   desktopCapturer,
   screen,
+  systemPreferences,
 } from 'electron';
 import os from 'os';
 import path from 'path';
@@ -19,6 +20,7 @@ import {
   getLastUpdateCheck,
   getSettings,
   recordUpdateCheck,
+  setLaunchAtLoginOverride,
   setSettings,
   takeFirstTrayHint,
 } from './store';
@@ -47,24 +49,33 @@ import { createSettingsService } from './settings-service';
 import { testConnection } from '../services/paddleocr';
 import { broadcastEngineStatuses, cloudEngineStatus } from './engine-status';
 import { adoptLegacyManagedDownloads } from './managed-downloads';
-import { assertModelOutsideInstallation } from './model-location';
+import { assertModelOutsideAppInstallation, isModelOutsideAppInstallation } from './model-location';
 import { createWindowCloseHandler } from './window-close';
 import { flushBeforeQuit } from './shutdown';
 import { attachTextContextMenu } from './text-context-menu';
 import { showAboutWindow } from './about';
-import { checkForUpdates, checkForUpdatesInBackground, runPendingInstaller } from './updates';
+import {
+  checkForUpdates,
+  checkForUpdatesInBackground,
+  isUpdateInstallPending,
+  runPendingInstaller,
+} from './updates';
 import {
   setLaunchAtLogin,
   START_HIDDEN_ARG,
   startedAtLogin,
   syncLaunchAtLogin,
 } from './login-item';
+import { loginAtLoginAfterFailure } from './login-item-policy';
 import {
   createApplicationMenuTemplate,
   createTrayMenuTemplate,
   getNativeText,
 } from './native-menus';
 import { linuxCommand, withDisplayIds, type LinuxCommand } from './linux-desktop';
+import { shouldBackgroundMacQuit } from './mac-app-lifecycle';
+
+const DOCK_HIDE_COOLDOWN_MS = 1100;
 
 // Ensure only one instance runs at a time
 const gotLock = app.requestSingleInstanceLock();
@@ -78,6 +89,14 @@ let tray: Tray | null = null;
 let isQuitting = false;
 let quitPending = false;
 let restartOnQuit = false;
+let explicitExitRequested = false;
+/*
+ * Screen Recording's "Quit & Reopen" arrives as a native quit. Normal native quits are
+ * converted to a tray hide, so remember an unresolved capture request and let this quit pass.
+ */
+let screenPermissionRestartRequested = false;
+let lastDockVisibilityChange = 0;
+let dockHideTimer: ReturnType<typeof setTimeout> | undefined;
 let ipcOperations: { waitForIdle(timeoutMs?: number): Promise<boolean> } | undefined;
 let updateSettings: ((updates: Partial<AppSettings>) => Promise<AppSettings>) | undefined;
 let menuLanguage: AppSettings['language'] | undefined;
@@ -103,10 +122,54 @@ function startUpdateChecks(): void {
 }
 
 function showMainWindow(): void {
+  if (
+    process.platform === 'darwin' &&
+    screenPermissionRestartRequested &&
+    systemPreferences.getMediaAccessStatus('screen') === 'granted'
+  ) {
+    screenPermissionRestartRequested = false;
+  }
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
+}
+
+function showDockIcon(): void {
+  if (process.platform !== 'darwin' || !app.dock) return;
+  clearTimeout(dockHideTimer);
+  dockHideTimer = undefined;
+  lastDockVisibilityChange = Date.now();
+  if (app.dock.isVisible()) return;
+  void app.dock.show().catch((error) => console.warn('Could not show the Dock icon:', error));
+}
+
+/** Hide only the Dock entry; the tray process and its menu remain available. */
+function hideDockIcon(): void {
+  if (process.platform !== 'darwin' || !app.dock?.isVisible()) return;
+  // Electron may ignore dock.hide() calls made within one second of another Dock action.
+  const delay = Math.max(0, DOCK_HIDE_COOLDOWN_MS - (Date.now() - lastDockVisibilityChange));
+  if (delay > 0) {
+    clearTimeout(dockHideTimer);
+    dockHideTimer = setTimeout(() => {
+      dockHideTimer = undefined;
+      if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) hideDockIcon();
+    }, delay);
+    return;
+  }
+  app.dock.hide();
+  lastDockVisibilityChange = Date.now();
+}
+
+function hideToMenuBar(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.close();
+}
+
+function requestExit(): void {
+  // Only the explicit Exit command should let macOS terminate the menu-bar process.
+  explicitExitRequested = true;
+  app.quit();
 }
 
 app.on('second-instance', (_event, argv) => {
@@ -168,7 +231,7 @@ function createMainWindow(): BrowserWindow {
       contextIsolation: true,
     },
   });
-
+  win.on('show', showDockIcon);
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL);
   } else {
@@ -185,6 +248,7 @@ function createMainWindow(): BrowserWindow {
     )
       return;
     if (!startedAtLogin()) win.show();
+    else hideDockIcon();
   });
   attachTextContextMenu(win, () => getSettings().language);
 
@@ -195,6 +259,7 @@ function createMainWindow(): BrowserWindow {
       isDestroyed: () => win.isDestroyed(),
       hide: () => {
         win.hide();
+        hideDockIcon();
         // The window vanishing could look like an exit: say once where the app went.
         if (takeFirstTrayHint()) showTrayHint();
       },
@@ -221,13 +286,15 @@ function showTrayHint(): void {
 }
 
 function createTray(): void {
-  // A 16 px bitmap is blurry when the system scales it to 20-32 px. The .ico holds artwork
-  // drawn for each size; elsewhere Electron loads tray@2x.png next to tray.png on HiDPI.
-  tray = new Tray(
-    process.platform === 'win32'
-      ? getIconPath()
-      : nativeImage.createFromPath(iconResource('tray.png')),
-  );
+  if (process.platform === 'win32') {
+    tray = new Tray(getIconPath());
+  } else {
+    const mac = process.platform === 'darwin';
+    const icon = nativeImage.createFromPath(iconResource(mac ? 'tray-mac.png' : 'tray.png'));
+    // macOS tints template images to match the current menu-bar appearance.
+    if (mac) icon.setTemplateImage(true);
+    tray = new Tray(icon);
+  }
   tray.setToolTip('OpenMathpix');
 
   tray.on('click', showMainWindow);
@@ -255,6 +322,7 @@ function refreshNativeMenus(): void {
       });
     },
     snip: triggerSnip,
+    hideToMenuBar,
     open: showMainWindow,
     settings: () => {
       showMainWindow();
@@ -297,7 +365,7 @@ function refreshNativeMenus(): void {
       });
       void shell.openExternal(url).catch(() => undefined);
     },
-    quit: () => app.quit(),
+    quit: requestExit,
   };
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(createApplicationMenuTemplate(language, process.platform, actions)),
@@ -308,12 +376,21 @@ function refreshNativeMenus(): void {
 
 function snip(): Promise<void> {
   if (!mainWindow || quitPending || isQuitting) return Promise.resolve();
+  if (
+    process.platform === 'darwin' &&
+    systemPreferences.getMediaAccessStatus('screen') !== 'granted'
+  ) {
+    screenPermissionRestartRequested = true;
+  }
   // Load the model while the user selects a region; the first recognition is then faster.
   void warmMfr().catch(() => undefined);
   return startSnip(mainWindow, {
     afterSnip: () => getSettings().afterSnip,
     transparent: getSettings().transparentSnip,
     onMissingDisplays: () => void handleMissingDisplays(restart).catch(console.warn),
+    onScreenCaptureReady: () => {
+      screenPermissionRestartRequested = false;
+    },
   });
 }
 
@@ -396,28 +473,78 @@ app.whenReady().then(async () => {
       () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
     );
   }
-  const initialSettings = getSettings();
+  let initialSettings = getSettings();
+  const executablePath = app.getPath('exe');
+  const storedModelLocationKeys = [
+    'mfrModelPath',
+    'mfrDownloadDirectory',
+    'textellerModelPath',
+    'textellerDownloadDirectory',
+    'screen2texModelPath',
+    'screen2texDownloadDirectory',
+  ] as const;
+  const rejectedModelPaths: Partial<AppSettings> = {};
+  // A path we cannot canonicalize is unsafe to claim during migration, even if it stays saved.
+  const skippedMigrationPaths = new Set<(typeof storedModelLocationKeys)[number]>();
+  // Validate persisted paths before migration can write managed-download markers or restore a model.
+  for (const key of storedModelLocationKeys) {
+    const directory = initialSettings[key];
+    if (!directory) continue;
+    if (!path.isAbsolute(directory)) {
+      rejectedModelPaths[key] = '';
+      skippedMigrationPaths.add(key);
+      console.warn(`Clearing relative stored ${key}; model locations must be absolute.`);
+      continue;
+    }
+    try {
+      if (
+        !isModelOutsideAppInstallation(directory, app.isPackaged, process.platform, executablePath)
+      ) {
+        rejectedModelPaths[key] = '';
+        skippedMigrationPaths.add(key);
+        console.warn(`Clearing stored ${key} inside the application bundle.`);
+      }
+    } catch (error) {
+      // Preserve the saved value for repair, but do not let migration claim an unverified folder.
+      skippedMigrationPaths.add(key);
+      console.warn(`Could not validate stored ${key}; skipping it during model migration:`, error);
+    }
+  }
+  if (Object.keys(rejectedModelPaths).length > 0) {
+    initialSettings = { ...initialSettings, ...rejectedModelPaths };
+    try {
+      setSettings(rejectedModelPaths);
+    } catch (error) {
+      console.warn('Could not clear stored model paths inside the application bundle:', error);
+    }
+  }
+  // Only validated saved paths may guide legacy adoption; unsafe paths must not gain ownership.
+  const migrationPath = (key: (typeof storedModelLocationKeys)[number]) =>
+    skippedMigrationPaths.has(key) ? undefined : initialSettings[key] || undefined;
   await adoptLegacyManagedDownloads(app.getPath('userData'), {
-    downloadRoot: initialSettings.mfrDownloadDirectory || undefined,
-    modelPath: initialSettings.mfrModelPath || undefined,
-    textellerDownloadRoot: initialSettings.textellerDownloadDirectory || undefined,
-    textellerModelPath: initialSettings.textellerModelPath || undefined,
+    downloadRoot: migrationPath('mfrDownloadDirectory'),
+    modelPath: migrationPath('mfrModelPath'),
+    textellerDownloadRoot: migrationPath('textellerDownloadDirectory'),
+    textellerModelPath: migrationPath('textellerModelPath'),
   }).catch((error) => console.warn('Could not register existing model downloads:', error));
   initDb();
   launchAtLogin = initialSettings.launchAtLogin;
   autoCheckUpdates = initialSettings.autoCheckUpdates;
   try {
-    syncLaunchAtLogin(launchAtLogin);
+    launchAtLogin = syncLaunchAtLogin(launchAtLogin);
   } catch (error) {
     console.warn('Could not register OpenMathpix to start at sign-in:', error);
   }
   mainWindow = createMainWindow();
   const settingsService = createSettingsService({
     read: getSettings,
-    assertModelDirectory: (directory) => {
-      if (app.isPackaged)
-        assertModelOutsideInstallation(directory, path.dirname(app.getPath('exe')));
-    },
+    assertModelDirectory: (directory) =>
+      assertModelOutsideAppInstallation(
+        directory,
+        app.isPackaged,
+        process.platform,
+        app.getPath('exe'),
+      ),
     persist: (input, verifiedEngine) => {
       const updates = validateSettingsUpdates(input);
       const previous = getSettings();
@@ -455,15 +582,38 @@ app.whenReady().then(async () => {
         error: error instanceof Error ? error.message : 'Connection failed',
       }),
     changed: (settings) => {
+      let changedSettings = settings;
       void broadcastEngineStatuses();
       // Free the previous engine's model as soon as another engine is in use.
       releaseUnusedModels(settings.ocrEngine);
       if (settings.launchAtLogin !== launchAtLogin) {
-        launchAtLogin = settings.launchAtLogin;
+        let effectiveSetting = settings.launchAtLogin;
         try {
-          setLaunchAtLogin(launchAtLogin);
+          effectiveSetting = setLaunchAtLogin(effectiveSetting);
         } catch (error) {
           console.warn('Could not change the sign-in entry:', error);
+          if (process.platform === 'darwin') {
+            try {
+              effectiveSetting = loginAtLoginAfterFailure(
+                launchAtLogin ?? settings.launchAtLogin,
+                app.getLoginItemSettings().openAtLogin,
+              );
+            } catch (readError) {
+              console.warn('Could not confirm the macOS Login Items state:', readError);
+              effectiveSetting = launchAtLogin ?? settings.launchAtLogin;
+            }
+          }
+        }
+        // Persist and return the OS's effective state when ad-hoc macOS registration fails.
+        launchAtLogin = effectiveSetting;
+        if (effectiveSetting !== settings.launchAtLogin) {
+          changedSettings = { ...settings, launchAtLogin: effectiveSetting };
+          try {
+            setSettings({ launchAtLogin: effectiveSetting });
+          } catch (error) {
+            console.warn('Could not save the effective sign-in setting:', error);
+            setLaunchAtLoginOverride(effectiveSetting);
+          }
         }
       }
       if (settings.autoCheckUpdates !== autoCheckUpdates) {
@@ -481,11 +631,12 @@ app.whenReady().then(async () => {
       }
       for (const win of BrowserWindow.getAllWindows()) {
         try {
-          if (!win.isDestroyed()) win.webContents.send(IPC.SETTINGS_CHANGED, settings);
+          if (!win.isDestroyed()) win.webContents.send(IPC.SETTINGS_CHANGED, changedSettings);
         } catch {
           // A closing renderer must not turn a successful commit into a failed update.
         }
       }
+      return changedSettings;
     },
   });
   updateSettings = settingsService.update;
@@ -536,9 +687,7 @@ app.whenReady().then(async () => {
           return settingsService.update({ ocrEngine: selectedEngine });
         }
       })
-      .catch(() => {
-        // Model status carries a user-facing error; keep the saved configuration for repair.
-      });
+      .catch((error) => console.warn('Could not restore the saved local model:', error));
 });
 
 app.on('window-all-closed', () => {
@@ -548,6 +697,7 @@ app.on('window-all-closed', () => {
 app.on('activate', showMainWindow);
 
 app.on('will-quit', () => {
+  clearTimeout(dockHideTimer);
   globalShortcut.unregisterAll();
   updateChecks?.stop();
   disposeMfr();
@@ -562,6 +712,33 @@ app.on('will-quit', () => {
 
 app.on('before-quit', (event) => {
   if (isQuitting || !gotLock || !mainWindow || mainWindow.isDestroyed()) return;
+  const installingUpdate = isUpdateInstallPending();
+  const screenPermissionRestart =
+    process.platform === 'darwin' &&
+    screenPermissionRestartRequested &&
+    !explicitExitRequested &&
+    !restartOnQuit &&
+    !installingUpdate &&
+    systemPreferences.getMediaAccessStatus('screen') === 'granted';
+  /*
+   * Apple may ask the app to quit after Screen Recording changes. Only bypass the normal tray
+   * hide when that request follows a capture attempt and macOS confirms the new grant.
+   */
+  // Native Quit backgrounds to the tray; explicit Exit, restart, and update install really quit.
+  if (
+    shouldBackgroundMacQuit({
+      platform: process.platform,
+      explicitExit: explicitExitRequested,
+      restarting: restartOnQuit,
+      installingUpdate,
+      screenPermissionRestart,
+    })
+  ) {
+    event.preventDefault();
+    mainWindow.hide();
+    hideDockIcon();
+    return;
+  }
   event.preventDefault();
   if (quitPending) return;
   quitPending = true;
@@ -573,7 +750,7 @@ app.on('before-quit', (event) => {
         ipcOperations?.waitForIdle(12_000) ?? Promise.resolve(true),
       ]);
       const saved = results.every(Boolean);
-      if (!saved) {
+      if (!saved && !screenPermissionRestart) {
         showMainWindow();
         const chinese = getSettings().language === 'zh-CN';
         const { response } = await dialog.showMessageBox(window, {
@@ -591,6 +768,10 @@ app.on('before-quit', (event) => {
           noLink: true,
         });
         if (response !== 1) return;
+      } else if (!saved) {
+        console.warn(
+          'Continuing with macOS Screen Recording restart despite pending saves or operations.',
+        );
       }
       isQuitting = true;
       disposeMfr();
@@ -599,11 +780,19 @@ app.on('before-quit', (event) => {
       app.quit();
     } catch (error) {
       console.warn('Could not finish application shutdown:', error);
-      showMainWindow();
+      if (screenPermissionRestart) {
+        isQuitting = true;
+        app.quit();
+      } else {
+        showMainWindow();
+      }
     } finally {
       quitPending = false;
       // Staying in the app also cancels a restart; a later exit must be a plain exit.
-      if (!isQuitting) restartOnQuit = false;
+      if (!isQuitting) {
+        restartOnQuit = false;
+        explicitExitRequested = false;
+      }
     }
   })();
 });
